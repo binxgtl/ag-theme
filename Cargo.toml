@@ -1,6 +1,6 @@
 [package]
 name = "ag-theme"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 description = "Clean, security-hardened Rust native Liquid Glass custom theme engine for Antigravity"
 license = "MIT"

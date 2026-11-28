@@ -52,6 +52,8 @@ pub const INSPECT_EXPR: &str = r#"(() => {
     const modalEl = document.getElementById('ag-theme-modal-backdrop');
     const modalHasLiveBlur = modalEl ? /blur\(/i.test(getComputedStyle(modalEl).backdropFilter || '') : false;
     const mainWorldBridgeLeaked = typeof window.agThemeAction !== 'undefined' || typeof window.agThemeSaveConfig !== 'undefined';
+    const turboRewrittenRules = parseInt(document.documentElement?.dataset?.agTurboRewritten || '0', 10) || 0;
+    const turboOffscreenPaused = document.querySelectorAll('[data-ag-offscreen="1"]').length;
     return {
         url: location.href,
         viewport: { width: window.innerWidth, height: window.innerHeight },
@@ -73,6 +75,8 @@ pub const INSPECT_EXPR: &str = r#"(() => {
         styleHasLiveBlur,
         modalHasLiveBlur,
         mainWorldBridgeLeaked,
+        turboRewrittenRules,
+        turboOffscreenPaused,
         settingsTriggerPresent: Boolean(document.getElementById('ag-theme-sidebar-btn')),
         composerPresent: Boolean(document.querySelector('.surface-composer')),
     };

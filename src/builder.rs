@@ -390,4 +390,34 @@ mod tests {
         assert!(!is_safe_css_token("expression(alert(1))"));
         assert!(!is_safe_css_token("@import 'evil.css'"));
     }
+
+    #[test]
+    fn compiled_payload_contains_turbo_v2_rewriter_and_clean_js_syntax() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let out_path = std::env::temp_dir().join(format!(
+            "ag_payload_turbo_v2_{}.js",
+            std::process::id()
+        ));
+        let report = build_payload(&BuildOptions {
+            themes_path: root.join("themes").join("themes.json"),
+            core_js_path: root.join("engine").join("core.js"),
+            studio_js_path: root.join("engine").join("studio.js"),
+            out_path: out_path.clone(),
+        })
+        .expect("payload build should succeed");
+        let js = fs::read_to_string(&out_path).unwrap();
+        let _ = fs::remove_file(&out_path);
+
+        assert!(report.size_bytes > 50_000);
+        assert!(js.contains("syncTurboCssRewrites"));
+        assert!(js.contains("teardownTurboCssRewrites"));
+        assert!(js.contains("syncTurboMdTableCells"));
+        assert!(js.contains("data-ag-md-col"));
+        assert!(js.contains("syncTurboNativeScrollbars"));
+        assert!(js.contains("syncTurboAnimations"));
+        assert!(js.contains("data-ag-offscreen"));
+        assert!(js.contains("replaceRuleSafe"));
+        assert!(!js.contains("/*__THEMES_PLACEHOLDER__*/"));
+        assert!(!js.contains("/*__STUDIO_MODULE_PLACEHOLDER__*/"));
+    }
 }

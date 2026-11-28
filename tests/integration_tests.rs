@@ -140,14 +140,32 @@ fn build_emits_zero_innerhtml_zero_has_zero_live_blur_payload() {
     assert!(compiled.contains("Confirm Remove?"));
     assert!(compiled.contains("syncStyleDedup"));
     assert!(compiled.contains("syncTurboTurns"));
+    assert!(compiled.contains("syncTurboCssRewrites"));
+    assert!(compiled.contains("teardownTurboCssRewrites"));
+    assert!(compiled.contains("syncTurboMdTableCells"));
+    assert!(compiled.contains("syncTurboNativeScrollbars"));
+    assert!(compiled.contains("syncTurboAnimations"));
+    assert!(compiled.contains("data-ag-offscreen"));
+    assert!(compiled.contains("data-markdown-root"));
+    assert!(compiled.contains("isRapidSwipe"));
     assert!(compiled.contains("contain: strict"));
     assert!(
         !compiled.contains(".innerHTML"),
         "Payload must contain zero .innerHTML assignments"
     );
+    // Allow :has( pattern literals ONLY inside the dedicated Turbo v2 :has() eliminator functions
+    // (which match & replace Antigravity's own slow :has() rules in-place); forbid :has( everywhere else.
+    let elim_start = compiled
+        .find("const TURBO_ALERT_TABLE_ORIG")
+        .expect("Turbo v2 eliminator block must exist");
+    let elim_end = compiled
+        .find("function clearTurboFocusVisible()")
+        .expect("Turbo v2 eliminator block end must exist");
+    assert!(elim_start < elim_end);
+    let outside_eliminator = format!("{}{}", &compiled[..elim_start], &compiled[elim_end..]);
     assert!(
-        !compiled.contains(":has("),
-        "Payload must contain zero :has() selectors"
+        !outside_eliminator.contains(":has("),
+        "Payload outside Turbo v2 :has() eliminator must contain zero :has() selectors"
     );
     assert!(
         !compiled.contains("backdrop-filter: blur(") && !compiled.contains("backdrop-filter:blur("),
