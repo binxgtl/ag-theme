@@ -1,18 +1,18 @@
-//! Minimal, loopback-only RFC 6455 WebSocket client over `TcpStream` (zero external async/HTTP crates).
+//! Hardened, loopback-only RFC 6455 WebSocket client over `TcpStream` (zero external async/HTTP crates).
+//! - OS CSPRNG client masking keys & handshake nonces (`BCryptGenRandom` / `/dev/urandom`).
+//! - Strict RFC 6455 frame validation (RSV bits, control frame length/FIN, continuation ordering).
 
+use crate::sys::fill_random_bytes;
 use crate::Result;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 const WS_GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const MAX_MESSAGE_BYTES: usize = 16 * 1024 * 1024;
 const FRAME_IO_TIMEOUT: Duration = Duration::from_secs(5);
-
-static PRNG_COUNTER: AtomicU64 = AtomicU64::new(0x9E37_79B9_7F4A_7C15);
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum WsEvent {
@@ -31,21 +31,10 @@ pub struct WsClient {
     idle_read_timeout: Duration,
 }
 
-fn next_u64() -> u64 {
-    let t = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_nanos() as u64;
-    let c = PRNG_COUNTER.fetch_add(0x9E37_79B9_7F4A_7C15, Ordering::Relaxed);
-    let mut x = t ^ c ^ ((std::process::id() as u64).rotate_left(17));
-    x ^= x >> 12;
-    x ^= x << 25;
-    x ^= x >> 27;
-    x.wrapping_mul(0x2545_F491_4F6C_DD1D)
-}
-
-fn random_mask() -> [u8; 4] {
-    (next_u64() as u32).to_be_bytes()
+fn random_mask() -> Result<[u8; 4]> {
+    let mut mask = [0u8; 4];
+    fill_random_bytes(&mut mask)?;
+    Ok(mask)
 }
 
 /// Pure-Rust SHA-1 (RFC 3174) for RFC 6455 `Sec-WebSocket-Accept` verification.
@@ -123,6 +112,52 @@ pub fn compute_accept_key(sec_ws_key: &str) -> String {
     BASE64.encode(sha1(buf.as_bytes()))
 }
 
+/// Validates RFC 6455 frame header invariants (RSV bits, control frame FIN/length, continuation sequence).
+pub fn validate_frame_header(
+    b0: u8,
+    payload_len: usize,
+    fragmented_opcode: Option<u8>,
+) -> Result<()> {
+    // RFC 6455 §5.2: RSV1/RSV2/RSV3 MUST be 0 when no extensions are negotiated.
+    if (b0 & 0x70) != 0 {
+        return Err(format!("RFC 6455 protocol error: non-zero RSV bits (0x{:02x})", b0 & 0x70).into());
+    }
+    let fin = (b0 & 0x80) != 0;
+    let opcode = b0 & 0x0F;
+    let is_control = (opcode & 0x08) != 0;
+    if is_control {
+        if !fin {
+            return Err("RFC 6455 protocol error: fragmented control frame".into());
+        }
+        if payload_len > 125 {
+            return Err(format!(
+                "RFC 6455 protocol error: control frame payload exceeds 125 bytes ({payload_len})"
+            )
+            .into());
+        }
+        if !matches!(opcode, 0x08 | 0x09 | 0x0A) {
+            return Err(format!("RFC 6455 protocol error: reserved control opcode 0x{opcode:x}").into());
+        }
+    } else {
+        match opcode {
+            0x00 => {
+                if fragmented_opcode.is_none() {
+                    return Err("RFC 6455 protocol error: unexpected continuation frame".into());
+                }
+            }
+            0x01 | 0x02 => {
+                if fragmented_opcode.is_some() {
+                    return Err("RFC 6455 protocol error: new data frame during fragmented message".into());
+                }
+            }
+            other => {
+                return Err(format!("RFC 6455 protocol error: reserved data opcode 0x{other:x}").into());
+            }
+        }
+    }
+    Ok(())
+}
+
 fn parse_loopback_ws_url(ws_url: &str) -> Result<(SocketAddr, String, String)> {
     let rest = ws_url
         .strip_prefix("ws://")
@@ -176,8 +211,7 @@ impl WsClient {
         let _ = stream.set_nodelay(true);
 
         let mut key_bytes = [0u8; 16];
-        key_bytes[0..8].copy_from_slice(&next_u64().to_be_bytes());
-        key_bytes[8..16].copy_from_slice(&next_u64().to_be_bytes());
+        fill_random_bytes(&mut key_bytes)?;
         let ws_key = BASE64.encode(key_bytes);
         let expected_accept = compute_accept_key(&ws_key);
 
@@ -242,9 +276,9 @@ impl WsClient {
         let _ = self.stream.shutdown(std::net::Shutdown::Both);
     }
 
-    /// Writes a masked RFC 6455 client frame using a fixed 8 KiB stack buffer.
+    /// Writes a CSPRNG-masked RFC 6455 client frame using a fixed 8 KiB stack buffer.
     fn write_frame(&mut self, opcode: u8, payload: &[u8]) -> Result<()> {
-        let mask = random_mask();
+        let mask = random_mask()?;
         let mut header = [0u8; 14];
         header[0] = 0x80 | (opcode & 0x0F);
         let len = payload.len();
@@ -370,6 +404,8 @@ impl WsClient {
                 _ => unreachable!(),
             };
 
+            validate_frame_header(b0, payload_len, fragmented_opcode)?;
+
             if assembled.len().saturating_add(payload_len) > MAX_MESSAGE_BYTES {
                 return Err("WebSocket message exceeds 16 MiB limit".into());
             }
@@ -449,5 +485,17 @@ mod tests {
         assert!(parse_loopback_ws_url("ws://example.com:9222/devtools/page/1").is_err());
         assert!(parse_loopback_ws_url("ws://192.168.1.5:9222/devtools/page/1").is_err());
         assert!(parse_loopback_ws_url("wss://127.0.0.1:9222/devtools/page/1").is_err());
+    }
+
+    #[test]
+    fn rfc6455_rejects_malformed_rsv_control_and_continuation_frames() {
+        assert!(validate_frame_header(0x81, 10, None).is_ok());
+        assert!(validate_frame_header(0xC1, 10, None).is_err()); // RSV1 set
+        assert!(validate_frame_header(0x09, 4, None).is_err()); // fragmented Ping
+        assert!(validate_frame_header(0x89, 126, None).is_err()); // control > 125 bytes
+        assert!(validate_frame_header(0x80, 5, None).is_err()); // unexpected continuation
+        assert!(validate_frame_header(0x81, 5, Some(0x01)).is_err()); // interleaved data frame
+        assert!(validate_frame_header(0x80, 5, Some(0x01)).is_ok()); // valid final continuation
+        assert!(validate_frame_header(0x89, 0, Some(0x01)).is_ok()); // valid interleaved Ping
     }
 }

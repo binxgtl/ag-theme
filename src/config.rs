@@ -1,7 +1,10 @@
-//! Security-hardened config persistence, image magic-byte validation, and bounded logging.
-//! Every persisted config field passes an explicit allowlist, range clamp, and signature check.
+//! Security-hardened single-writer config persistence, image magic-byte validation, and bounded logging.
+//! - Every persisted config field passes an explicit allowlist, range clamp, and signature check.
+//! - Serializes read-merge-write transactions via a global mutex with monotonic revision numbers.
+//! - Uses unique temp filenames + OS atomic replace (`MoveFileExW` on Windows) without ever deleting the target first.
 
 use crate::media_store::is_safe_media_filename;
+use crate::sys::replace_file_atomic;
 use crate::{utc_timestamp, Result};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
@@ -9,6 +12,8 @@ use serde_json::{Map, Value};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Mutex;
 
 pub const MAX_WALLPAPER_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_AVATAR_BYTES: usize = 256 * 1024;
@@ -16,6 +21,19 @@ const MAX_LOG_BYTES: u64 = 256 * 1024;
 const VALID_INPUT_STYLES: &[&str] = &["liquid", "prism", "crystal", "minimal"];
 const VALID_WP_MODES: &[&str] = &["image", "video"];
 const VALID_BG_ANIMATIONS: &[&str] = &["none", "aurora", "breathe", "particles", "ripples"];
+
+static CONFIG_LOCK: Mutex<()> = Mutex::new(());
+static LOG_LOCK: Mutex<()> = Mutex::new(());
+static TMP_SEQ: AtomicU64 = AtomicU64::new(1);
+static CONFIG_REV: AtomicU64 = AtomicU64::new(1);
+
+pub fn next_temp_seq() -> u64 {
+    TMP_SEQ.fetch_add(1, Ordering::Relaxed)
+}
+
+pub fn current_config_revision() -> u64 {
+    CONFIG_REV.load(Ordering::SeqCst)
+}
 
 /// Detects allowed raster image format strictly from binary magic bytes (never trusts extensions).
 /// Only WebP, PNG, and JPEG are allowed for inline data URIs; SVG/HTML/JS are rejected.
@@ -207,16 +225,14 @@ pub fn sanitize_config_map(incoming: &Map<String, Value>) -> Map<String, Value> 
                     }
                 }
             }
-            _ => {
-                // Unknown keys are dropped by default (strict allowlist).
-            }
+            _ => {}
         }
     }
 
     clean
 }
 
-pub fn read_config(path: &Path) -> Map<String, Value> {
+fn read_config_unlocked(path: &Path) -> Map<String, Value> {
     let Ok(raw) = fs::read_to_string(path) else {
         return Map::new();
     };
@@ -226,17 +242,35 @@ pub fn read_config(path: &Path) -> Map<String, Value> {
     }
 }
 
-pub fn save_config_merge(path: &Path, incoming: &Map<String, Value>) -> Result<Map<String, Value>> {
-    let mut merged = read_config(path);
+pub fn read_config(path: &Path) -> Map<String, Value> {
+    let _guard = CONFIG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    read_config_unlocked(path)
+}
+
+/// Serialized read-merge-write transaction returning `(merged_config, monotonic_revision)`.
+pub fn save_config_merge_rev(
+    path: &Path,
+    incoming: &Map<String, Value>,
+) -> Result<(Map<String, Value>, u64)> {
+    let _guard = CONFIG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut merged = read_config_unlocked(path);
     let sanitized = sanitize_config_map(incoming);
     for (k, v) in sanitized {
         merged.insert(k, v);
     }
     let json = serde_json::to_string_pretty(&Value::Object(merged.clone()))?;
     atomic_write(path, json.as_bytes())?;
+    let rev = CONFIG_REV.fetch_add(1, Ordering::SeqCst) + 1;
+    Ok((merged, rev))
+}
+
+pub fn save_config_merge(path: &Path, incoming: &Map<String, Value>) -> Result<Map<String, Value>> {
+    let (merged, _rev) = save_config_merge_rev(path, incoming)?;
     Ok(merged)
 }
 
+/// Writes `bytes` to a unique temporary file (`<path>.<pid>.<seq>.tmp`) and atomically replaces `path`.
+/// Never removes `path` prior to replacement so failure preserves the existing file intact.
 pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
     if let Some(parent) = path.parent() {
         if !parent.as_os_str().is_empty() {
@@ -244,7 +278,7 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
         }
     }
     let mut tmp = path.as_os_str().to_os_string();
-    tmp.push(format!(".{}.tmp", std::process::id()));
+    tmp.push(format!(".{}.{}.tmp", std::process::id(), next_temp_seq()));
     let tmp_path = std::path::PathBuf::from(tmp);
 
     {
@@ -253,17 +287,15 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
         let _ = f.sync_all();
     }
 
-    if fs::rename(&tmp_path, path).is_err() {
-        let _ = fs::remove_file(path);
-        if let Err(err) = fs::rename(&tmp_path, path) {
-            let _ = fs::remove_file(&tmp_path);
-            return Err(err.into());
-        }
+    if let Err(err) = replace_file_atomic(&tmp_path, path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(err);
     }
     Ok(())
 }
 
 pub fn append_log(log_file: &Path, msg: &str, echo_stdout: bool) {
+    let _guard = LOG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let line = format!("[{}] {}\n", utc_timestamp(), msg);
     if let Ok(meta) = fs::metadata(log_file) {
         if meta.len() > MAX_LOG_BYTES {
@@ -282,6 +314,8 @@ pub fn append_log(log_file: &Path, msg: &str, echo_stdout: bool) {
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::sync::Arc;
+    use std::thread;
 
     #[test]
     fn rejects_svg_xss_external_urls_and_mismatched_magic_bytes() {
@@ -327,5 +361,47 @@ mod tests {
         );
         assert!(!clean.contains_key("customMedia"));
         assert!(!clean.contains_key("unknownInjection"));
+    }
+
+    #[test]
+    fn concurrent_multi_window_saves_preserve_all_updates() {
+        let dir = std::env::temp_dir().join(format!(
+            "ag_cfg_race_{}_{}",
+            std::process::id(),
+            next_temp_seq()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let cfg_path = Arc::new(dir.join("theme_config.json"));
+
+        let patches: Vec<(&str, Value)> = vec![
+            ("themeName", json!("Tahoe Midnight")),
+            ("bubbleName", json!("Blurple Twilight")),
+            ("dimming", json!(48)),
+            ("glassBlur", json!(10)),
+            ("glassSaturation", json!(175)),
+            ("specularStrength", json!(82)),
+            ("animSpeed", json!(125)),
+            ("bgAnimation", json!("aurora")),
+        ];
+
+        let mut handles = Vec::new();
+        for (k, v) in patches.clone() {
+            let p = Arc::clone(&cfg_path);
+            let key = k.to_string();
+            handles.push(thread::spawn(move || {
+                let mut m = Map::new();
+                m.insert(key, v);
+                save_config_merge_rev(&p, &m).expect("concurrent save");
+            }));
+        }
+        for h in handles {
+            h.join().unwrap();
+        }
+
+        let final_cfg = read_config(&cfg_path);
+        for (k, v) in patches {
+            assert_eq!(final_cfg.get(k), Some(&v), "lost concurrent update for {k}");
+        }
+        let _ = fs::remove_dir_all(&dir);
     }
 }

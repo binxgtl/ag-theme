@@ -1,7 +1,7 @@
 //! Pure-Rust Windows `.ico` encoder (PNG-in-ICO container, native on Windows Vista/10/11)
 //! and safe shortcut icon preparation with zero external image crates.
 
-use crate::config::{atomic_write, detect_raster_mime};
+use crate::config::{atomic_write, detect_raster_mime, next_temp_seq};
 use crate::Result;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -135,7 +135,11 @@ pub fn prepare_icon_from_file(icons_dir: &Path, label: &str, src_path: &Path) ->
         let mime = detect_raster_mime(&raw);
         let is_bmp = raw.len() >= 2 && &raw[0..2] == b"BM";
         if matches!(mime, Some("image/png" | "image/jpeg")) || is_bmp {
-            let tmp_png = icons_dir.join(format!(".icon_conv_{}.png", std::process::id()));
+            let tmp_png = icons_dir.join(format!(
+                ".icon_conv_{}_{}.png",
+                std::process::id(),
+                next_temp_seq()
+            ));
             let res = convert_image_to_256_png_win(src_path, &tmp_png);
             let png_res = res.and_then(|_| fs::read(&tmp_png).map_err(Into::into));
             let _ = fs::remove_file(&tmp_png);

@@ -490,6 +490,19 @@
     return st;
   }
 
+  function hashString64(str) {
+    let h1 = 0x811c9dc5;
+    let h2 = 0x9e3779b1;
+    for (let i = 0; i < str.length; i++) {
+      const c = str.charCodeAt(i);
+      h1 ^= c;
+      h1 = Math.imul(h1, 0x01000193);
+      h2 ^= c ^ (i & 0xff);
+      h2 = Math.imul(h2, 0x85ebca6b);
+    }
+    return `${str.length}:${(h1 >>> 0).toString(16)}:${(h2 >>> 0).toString(16)}`;
+  }
+
   function toShortBlobUrl(uri) {
     const clean = sanitizeImageDataUrl(uri, MAX_WALLPAPER_B64_CHARS);
     if (!clean || typeof URL === 'undefined' || typeof URL.createObjectURL !== 'function') {
@@ -498,7 +511,7 @@
     const cache = window.__AG_THEME_BLOB_CACHE__ instanceof Map
       ? window.__AG_THEME_BLOB_CACHE__
       : (window.__AG_THEME_BLOB_CACHE__ = new Map());
-    const key = `${clean.slice(0, 64)}|${clean.length}|${clean.slice(-20)}`;
+    const key = hashString64(clean);
     const existing = cache.get(key);
     if (existing) {
       cache.delete(key);
@@ -822,6 +835,11 @@
     if (layer) layer.remove();
   }
 
+  function prefersReducedMotion() {
+    return typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+
   function syncVideoPlayback() {
     const vid = document.getElementById('ag-theme-bg-video');
     if (!vid) return;
@@ -831,7 +849,7 @@
       if (Math.abs(vid.playbackRate - rate) > 0.01) {
         vid.playbackRate = rate;
       }
-      if (document.hidden || st.videoPaused || !st.wpEnabled) {
+      if (document.hidden || st.videoPaused || !st.wpEnabled || prefersReducedMotion()) {
         vid.pause();
       } else {
         const p = vid.play();
@@ -860,7 +878,7 @@
 
   function syncFxCanvas(shell, params) {
     const mode = params && params.enabled ? params.bgAnimation : 'none';
-    if (!shell || (mode !== 'particles' && mode !== 'ripples')) {
+    if (!shell || prefersReducedMotion() || (mode !== 'particles' && mode !== 'ripples')) {
       stopFxCanvas(true);
       return;
     }
@@ -1203,6 +1221,11 @@
 
   // ==================== APPLY LIQUID GLASS THEME ====================
   function applyTheme(overrides = {}, opts = {}) {
+    if (opts && typeof opts.rev === 'number') {
+      const prevRev = typeof window.__AG_THEME_LAST_REV__ === 'number' ? window.__AG_THEME_LAST_REV__ : 0;
+      if (opts.rev < prevRev) return;
+      window.__AG_THEME_LAST_REV__ = opts.rev;
+    }
     const cleanOverrides = sanitizeConfigPatch(overrides);
     const st = { ...getState(), ...cleanOverrides };
 
@@ -1534,6 +1557,14 @@
         transition: background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.22s ease !important;
       }
       ` : ''}
+      @media (prefers-reduced-motion: reduce) {
+        .ag-anim-breathe,
+        .ag-aurora-orb,
+        .agy-shell [data-testid="agent-response"] {
+          animation: none !important;
+          transition: none !important;
+        }
+      }
     `;
 
     const hasLiveMediaBackdrop = Boolean(activeVideoUrl || activeMediaImgUrl);
@@ -2623,6 +2654,7 @@
     window.__AG_THEME_AC__ = new AbortController();
     const signal = window.__AG_THEME_AC__.signal;
 
+    window.addEventListener('ag-theme-cleanup', () => removeCustomTheme(), { signal });
     window.addEventListener('storage', invalidateStateCache, { signal });
     window.addEventListener('load', () => scheduleTitleBarSync(), { signal });
     window.addEventListener('focus', () => {
@@ -2633,6 +2665,19 @@
       syncVideoPlayback();
       if (!document.hidden) syncTitleBarOverlay();
     }, { signal });
+    if (typeof window.matchMedia === 'function') {
+      try {
+        const rmq = window.matchMedia('(prefers-reduced-motion: reduce)');
+        if (typeof rmq.addEventListener === 'function') {
+          rmq.addEventListener('change', () => {
+            syncVideoPlayback();
+            if (window.__AG_THEME_MEDIA_PARAMS__) {
+              syncMediaBackdrop(window.__AG_THEME_MEDIA_PARAMS__);
+            }
+          }, { signal });
+        }
+      } catch (e) {}
+    }
     hookCursorGlint(signal);
 
     document.querySelectorAll('[data-ag-scroll-bound]').forEach((el) => delete el.dataset.agScrollBound);

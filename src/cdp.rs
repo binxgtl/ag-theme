@@ -30,6 +30,7 @@ pub struct VerifyOutcome {
     pub total_count: usize,
     pub has_live_blur: bool,
     pub has_has_selector: bool,
+    pub main_world_bridge_leaked: bool,
 }
 
 pub const INSPECT_EXPR: &str = r#"(() => {
@@ -50,6 +51,7 @@ pub const INSPECT_EXPR: &str = r#"(() => {
     const styleHasLiveBlur = /backdrop-filter\s*:\s*(?!none\b)[^;]*blur\(/i.test(styleText);
     const modalEl = document.getElementById('ag-theme-modal-backdrop');
     const modalHasLiveBlur = modalEl ? /blur\(/i.test(getComputedStyle(modalEl).backdropFilter || '') : false;
+    const mainWorldBridgeLeaked = typeof window.agThemeAction !== 'undefined' || typeof window.agThemeSaveConfig !== 'undefined';
     return {
         url: location.href,
         viewport: { width: window.innerWidth, height: window.innerHeight },
@@ -70,12 +72,63 @@ pub const INSPECT_EXPR: &str = r#"(() => {
         hasSelectorCount,
         styleHasLiveBlur,
         modalHasLiveBlur,
+        mainWorldBridgeLeaked,
         settingsTriggerPresent: Boolean(document.getElementById('ag-theme-sidebar-btn')),
         composerPresent: Boolean(document.querySelector('.surface-composer')),
     };
 })()"#;
 
-pub const REMOVE_THEME_EXPR: &str = "if (window.__AG_THEME_REMOVE__) { window.__AG_THEME_REMOVE__(); } else if (window.__ANTIGRAVITY_REMOVE_CUSTOM_THEME__) { window.__ANTIGRAVITY_REMOVE_CUSTOM_THEME__(); }";
+/// Safe Main-World cleanup expression: signals isolated world teardown + removes injected DOM/style nodes.
+pub const REMOVE_THEME_EXPR: &str = r#"(() => {
+    try { window.dispatchEvent(new CustomEvent('ag-theme-cleanup')); } catch (e) {}
+    if (window.__AG_THEME_REMOVE__) { try { window.__AG_THEME_REMOVE__(); } catch (e) {} }
+    for (const id of ['ag-theme-active','ag-theme-metrics','ag-theme-sidebar-btn','ag-theme-settings-btn','ag-theme-modal-backdrop','ag-theme-media-layer','ag-theme-fx-canvas']) {
+        const n = document.getElementById(id);
+        if (n) n.remove();
+    }
+    if (window.electronNative && typeof window.electronNative.setTitleBarOverlay === 'function') {
+        try { window.electronNative.setTitleBarOverlay({ color: '#111114', symbolColor: '#f8fafc' }); } catch (e) {}
+    }
+})()"#;
+
+/// Extracts exact `scheme://authority` origin from an URL for strict origin pinning.
+pub fn origin_of_url(url: &str) -> Option<String> {
+    let scheme_end = url.find("://")?;
+    let scheme = &url[..scheme_end];
+    if scheme.is_empty() {
+        return None;
+    }
+    let rest = &url[scheme_end + 3..];
+    let auth_end = rest.find(&['/', '?', '#'][..]).unwrap_or(rest.len());
+    let authority = &rest[..auth_end];
+    if authority.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "{}://{}",
+        scheme.to_ascii_lowercase(),
+        authority.to_ascii_lowercase()
+    ))
+}
+
+/// Strictly allows ONLY verified Antigravity UI origins:
+/// - `https://127.0.0.1:<numeric_port>/...`
+/// - `vscode-file://vscode-app/...`
+/// Rejects arbitrary external domains (even if their path contains `workbench` or `launchpad`),
+/// plain `http://` dev servers, `devtools://`, `chrome-extension://`, `data:`, and `about:`.
+pub fn is_allowed_antigravity_url(url: &str) -> bool {
+    if let Some(rest) = url.strip_prefix("https://127.0.0.1:") {
+        let port_str = rest
+            .split(&['/', '?', '#'][..])
+            .next()
+            .unwrap_or("");
+        return port_str.parse::<u16>().map(|p| p > 0).unwrap_or(false);
+    }
+    if let Some(rest) = url.strip_prefix("vscode-file://vscode-app/") {
+        return !rest.is_empty();
+    }
+    false
+}
 
 /// Zero-dependency HTTP/1.1 GET for loopback CDP endpoints (`http://127.0.0.1:<port>/json`).
 pub fn fetch_targets(port: u16, timeout: Duration) -> Result<Vec<CdpTarget>> {
@@ -211,18 +264,7 @@ pub fn filter_antigravity_pages(targets: Vec<CdpTarget>) -> Vec<CdpTarget> {
             {
                 return false;
             }
-            if t.url.starts_with("devtools://")
-                || t.url.starts_with("chrome-extension://")
-                || t.url.starts_with("data:")
-                || t.url.starts_with("about:")
-                || t.url.starts_with("http://")
-            {
-                return false;
-            }
-            // Attach strictly to Antigravity UI windows (`https://127.0.0.1:` or workbench/launchpad).
-            t.url.starts_with("https://127.0.0.1:")
-                || t.url.contains("workbench")
-                || t.url.contains("launchpad")
+            is_allowed_antigravity_url(&t.url)
         })
         .collect()
 }
@@ -293,7 +335,7 @@ pub fn evaluate_once(
 pub fn verify_live() -> Result<VerifyOutcome> {
     let info = read_port_info().ok_or_else(|| {
         format!(
-            "DevToolsActivePort not found at: {}. Launch Antigravity via the dedicated 'Antigravity (Liquid Glass)' shortcut first.",
+            "DevToolsActivePort not found at: {}. Launch Antigravity via your dedicated Liquid Glass shortcut first.",
             crate::paths::resolve_port_file().display()
         )
     })?;
@@ -312,6 +354,7 @@ pub fn verify_live() -> Result<VerifyOutcome> {
     let mut themed_count = 0usize;
     let mut has_live_blur = false;
     let mut has_has_selector = false;
+    let mut main_world_bridge_leaked = false;
 
     for page in &pages {
         let mut report = evaluate_once(
@@ -341,6 +384,10 @@ pub fn verify_live() -> Result<VerifyOutcome> {
             .get("hasSelectorCount")
             .and_then(Value::as_u64)
             .unwrap_or(0);
+        let bridge_leaked = report
+            .get("mainWorldBridgeLeaked")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
         if active {
             themed_count += 1;
             if live_blur {
@@ -348,6 +395,9 @@ pub fn verify_live() -> Result<VerifyOutcome> {
             }
             if has_count > 0 {
                 has_has_selector = true;
+            }
+            if bridge_leaked {
+                main_world_bridge_leaked = true;
             }
         }
         if let Some(obj) = report.as_object_mut() {
@@ -364,6 +414,7 @@ pub fn verify_live() -> Result<VerifyOutcome> {
         total_count: pages.len(),
         has_live_blur,
         has_has_selector,
+        main_world_bridge_leaked,
     })
 }
 
@@ -395,7 +446,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn filters_only_antigravity_ui_pages() {
+    fn filters_strictly_verified_antigravity_origins() {
         let targets = vec![
             CdpTarget {
                 id: "1".into(),
@@ -414,8 +465,8 @@ mod tests {
             CdpTarget {
                 id: "3".into(),
                 target_type: "page".into(),
-                title: "HttpWorkbench".into(),
-                url: "http://127.0.0.1:8787/workbench".into(),
+                title: "ExternalWorkbenchSpoof".into(),
+                url: "https://evil.example/workbench".into(),
                 web_socket_debugger_url: "ws://127.0.0.1:9000/devtools/page/3".into(),
             },
             CdpTarget {
@@ -437,5 +488,9 @@ mod tests {
         let filtered = filter_antigravity_pages(targets);
         let ids: Vec<&str> = filtered.iter().map(|t| t.id.as_str()).collect();
         assert_eq!(ids, vec!["1", "4"]);
+        assert_eq!(
+            origin_of_url("https://127.0.0.1:53265/c/abc").as_deref(),
+            Some("https://127.0.0.1:53265")
+        );
     }
 }

@@ -278,8 +278,14 @@ fn run_cli() -> Result<ExitCode, String> {
                 eprintln!("[verify] FAIL: Detected :has() selector in injected style.");
                 return Ok(ExitCode::from(1));
             }
+            if outcome.main_world_bridge_leaked {
+                eprintln!(
+                    "[verify] FAIL: Privileged CDP bindings leaked into Main World (expected isolated world)."
+                );
+                return Ok(ExitCode::from(1));
+            }
             println!(
-                "[verify] PASS: {}/{} page(s) themed on CDP port {} (zero live blur, zero :has(), CSP intact).",
+                "[verify] PASS: {}/{} page(s) themed on CDP port {} (isolated bridge verified, zero live blur, zero :has(), CSP intact).",
                 outcome.themed_count, outcome.total_count, outcome.port
             );
             Ok(ExitCode::SUCCESS)

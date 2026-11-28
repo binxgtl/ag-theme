@@ -228,6 +228,7 @@ function mountLiquidGlassStudio(ctx) {
       id: 'ag-theme-modal-close',
       type: 'button',
       textContent: '\u2715',
+      attrs: { 'aria-label': 'Close Liquid Glass Studio' },
       style: {
         cursor: 'pointer',
         width: '30px',
@@ -265,7 +266,7 @@ function mountLiquidGlassStudio(ctx) {
       }),
       h('span', {
         id: 'ag-theme-security-pill',
-        textContent: 'CSP Intact \u2022 0 HTTP Ports',
+        textContent: 'CSP Intact \u2022 Isolated Bridge \u2022 0 HTTP Ports',
         style: {
           fontSize: '10.5px',
           padding: '2.5px 8px',
@@ -303,6 +304,12 @@ function mountLiquidGlassStudio(ctx) {
 
     const dialog = h('div', {
       id: 'ag-theme-modal-dialog',
+      attrs: {
+        role: 'dialog',
+        'aria-modal': 'true',
+        'aria-labelledby': 'ag-theme-modal-title',
+        tabindex: '-1',
+      },
       style: {
         borderRadius: '20px',
         width: '100%',
@@ -312,6 +319,7 @@ function mountLiquidGlassStudio(ctx) {
         display: 'flex',
         flexDirection: 'column',
         overflow: 'hidden',
+        outline: 'none',
         fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
       },
     }, header, tabBar, body);
@@ -1821,6 +1829,10 @@ function mountLiquidGlassStudio(ctx) {
 
   backdrop.style.display = 'flex';
   renderStudio();
+  const focusDialog = document.getElementById('ag-theme-modal-dialog');
+  if (focusDialog && typeof focusDialog.focus === 'function') {
+    try { focusDialog.focus({ preventScroll: true }); } catch (e) {}
+  }
   invokeDaemonAction({ action: 'listMedia' }).then(() => {
     const bd = document.getElementById('ag-theme-modal-backdrop');
     const activeEl = document.activeElement;

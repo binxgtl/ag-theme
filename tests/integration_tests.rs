@@ -4,8 +4,10 @@ use ag_theme::config::{
     read_config, sanitize_config_map, save_config_merge, validate_image_data_uri, MAX_AVATAR_BYTES,
 };
 use ag_theme::ico::{encode_png_to_ico, is_valid_ico, write_png_icon_file};
-use ag_theme::installer::sanitize_shortcut_name;
-use ag_theme::media_store::{delete_media, import_media_file, list_media, read_media_cdp_response};
+use ag_theme::installer::{delete_custom_shortcut, sanitize_shortcut_name};
+use ag_theme::media_store::{
+    delete_media, import_media_file, list_media, read_media_cdp_response, MAX_IMAGE_MEDIA_BYTES,
+};
 use ag_theme::paths::AppPaths;
 use ag_theme::ws::compute_accept_key;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -128,6 +130,10 @@ fn build_emits_zero_innerhtml_zero_has_zero_live_blur_payload() {
     assert!(compiled.contains("ag-theme-media-layer"));
     assert!(compiled.contains("ag-theme-fx-canvas"));
     assert!(compiled.contains("createShortcut"));
+    assert!(compiled.contains("prefers-reduced-motion"));
+    assert!(compiled.contains("aria-modal"));
+    assert!(compiled.contains("ag-theme-cleanup"));
+    assert!(compiled.contains("hashString64"));
     assert!(
         !compiled.contains(".innerHTML"),
         "Payload must contain zero .innerHTML assignments"
@@ -360,10 +366,78 @@ fn shortcut_name_sanitization_rejects_traversal_and_reserved_names() {
         "Antigravity Kính Lỏng"
     );
     assert!(sanitize_shortcut_name("").is_err());
+    assert!(sanitize_shortcut_name("Antigravity").is_err());
+    assert!(sanitize_shortcut_name("antigravity.lnk").is_err());
     assert!(sanitize_shortcut_name("../evil").is_err());
     assert!(sanitize_shortcut_name("CON").is_err());
     assert!(sanitize_shortcut_name("a:b").is_err());
     assert!(sanitize_shortcut_name(&"x".repeat(65)).is_err());
+}
+
+#[test]
+fn media_store_rfc9110_large_non_range_returns_413_and_blocks_decompression_bomb() {
+    let tmp = TempDirGuard::new("ag_theme_media_v2");
+    let paths = AppPaths::discover(Some(tmp.path()));
+
+    // 1. Decompression bomb PNG (12000x12000 declared in 29 bytes) must be rejected
+    let bomb_png = synthetic_png(12000, 12000);
+    let bomb_path = tmp.path().join("bomb.png");
+    fs::write(&bomb_path, &bomb_png).unwrap();
+    assert!(import_media_file(&paths, &bomb_path, Some("image")).is_err());
+
+    // 2. Large >15 MiB MP4: HEAD -> 200, non-Range GET -> 413 (never bogus 206), Range GET -> 206
+    let large_len = (MAX_IMAGE_MEDIA_BYTES + 1024) as usize;
+    let mut big_mp4 = vec![0u8; large_len];
+    let hdr = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2";
+    big_mp4[..hdr.len()].copy_from_slice(hdr);
+    let big_src = tmp.path().join("big_bg.mp4");
+    fs::write(&big_src, &big_mp4).unwrap();
+
+    let imported = import_media_file(&paths, &big_src, Some("video")).expect("import >15 MiB mp4");
+    let fname = imported["fileName"].as_str().unwrap();
+
+    let head = read_media_cdp_response(&paths, fname, None, true);
+    assert_eq!(head.status, 200);
+    assert!(head.body_b64.is_empty());
+    assert!(head
+        .headers
+        .iter()
+        .any(|(k, v)| k == "Content-Length" && v == &large_len.to_string()));
+
+    let non_range_get = read_media_cdp_response(&paths, fname, None, false);
+    assert_eq!(
+        non_range_get.status, 413,
+        "Non-range GET > 15 MiB must return 413, never unsolicited 206"
+    );
+    assert!(non_range_get
+        .headers
+        .iter()
+        .any(|(k, v)| k == "Accept-Ranges" && v == "bytes"));
+
+    let range_get = read_media_cdp_response(&paths, fname, Some("bytes=0-31"), false);
+    assert_eq!(range_get.status, 206);
+    assert_eq!(BASE64.decode(&range_get.body_b64).unwrap().len(), 32);
+}
+
+#[test]
+fn installer_refuses_deleting_unmanaged_manifest_paths() {
+    let tmp = TempDirGuard::new("ag_theme_manifest_guard");
+    let paths = AppPaths::discover(Some(tmp.path()));
+    let victim = tmp.path().join("keep_me.txt");
+    fs::write(&victim, b"precious").unwrap();
+
+    let tampered = json!({
+        "shortcuts": [{
+            "name": "Fake",
+            "path": victim.to_string_lossy(),
+            "icon_path": null
+        }],
+        "created_shortcuts": [victim.to_string_lossy()]
+    });
+    fs::write(&paths.manifest_json, tampered.to_string()).unwrap();
+
+    assert!(delete_custom_shortcut(&paths, &victim.to_string_lossy()).is_err());
+    assert!(victim.is_file(), "tampered manifest must never delete arbitrary files");
 }
 
 #[test]
@@ -389,6 +463,20 @@ fn cdp_filter_and_loopback_evaluate_roundtrip() {
             title: "DevTools".into(),
             url: "devtools://devtools/bundled/inspector.html".into(),
             web_socket_debugger_url: "ws://127.0.0.1:9999/devtools/page/3".into(),
+        },
+        CdpTarget {
+            id: "external-workbench".into(),
+            target_type: "page".into(),
+            title: "Spoof".into(),
+            url: "https://evil.example/workbench".into(),
+            web_socket_debugger_url: "ws://127.0.0.1:9999/devtools/page/4".into(),
+        },
+        CdpTarget {
+            id: "remote-ws".into(),
+            target_type: "page".into(),
+            title: "RemoteWS".into(),
+            url: "https://127.0.0.1:53265/".into(),
+            web_socket_debugger_url: "ws://192.168.1.9:9999/devtools/page/5".into(),
         },
     ];
     let filtered = filter_antigravity_pages(targets);

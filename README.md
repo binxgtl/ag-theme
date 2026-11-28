@@ -1,26 +1,31 @@
 # ag-theme — Clean Secure Liquid Glass Theme Engine (Rust Native)
 
-Trình tùy biến giao diện **Liquid Glass** (Dark & Light) viết bằng **Rust native** dành cho **Antigravity**, thiết kế sạch từ đầu với ưu tiên **bảo mật tối đa**, hỗ trợ **Custom Shortcut (tên & ảnh/icon tùy thích)**, **ảnh động (GIF/WebP)**, **Video nền động (MP4/WebM)**, và **hiệu ứng animation nền**, nhưng vẫn giữ **0 HTTP listening port**, **0 `Page.setBypassCSP`**, và **60–120 FPS** (không đụng vào `app.asar` hay bất kỳ shortcut gốc nào của Antigravity).
+Trình tùy biến giao diện **Liquid Glass** (Dark & Light) viết bằng **Rust native** dành cho **Antigravity**, thiết kế sạch từ đầu theo định hướng **Security-First**, hỗ trợ **Custom Shortcut (tên & ảnh/icon tùy thích)**, **ảnh động (GIF/WebP)**, **Video nền động (MP4/WebM)**, và **hiệu ứng animation nền**, với **Isolated World CDP Bridge**, **0 HTTP listening port trong `ag-theme`**, **0 `Page.setBypassCSP`**, **Zero Live Blur**, và **Zero `:has()`** (không đụng vào `app.asar` hay bất kỳ shortcut gốc nào của Antigravity).
 
 ---
 
-## Kiến trúc Bảo mật (Security-First Design)
+## Kiến trúc Bảo mật (Security-First Design — v0.2.0 Hardened)
 
-1. **Giữ nguyên 100% CSP gốc của Antigravity:** Tuyệt đối **không** gọi `Page.setBypassCSP`.
-2. **Không mở Local HTTP Server (0 listening port):**
-   - Không mở cổng `47821`, không có `Access-Control-Allow-Origin: *`, không có endpoint upload/delete HTTP -> miễn nhiễm với CSRF và truy cập chéo từ trình duyệt.
-   - Ảnh động (GIF/WebP) và **Video nền MP4/WebM** được phát bằng **same-origin CDP `Fetch.enable`** (`*/__ag_theme_media__/*`) -> `Fetch.fulfillRequest` hỗ trợ **RFC 9110 Range (`206 Partial Content`, chunk 2 MiB)** nên chạy mượt như video nội bộ mà không cần mở cổng mạng hay tắt CSP.
-3. **Custom Shortcut Riêng — Không bao giờ sửa Shortcut gốc:**
-   - Người dùng có thể tạo 1 hoặc nhiều shortcut riêng với **tên tùy thích** và **ảnh/icon tùy thích** (`.png`, `.jpg`, `.webp`, `.gif`, `.bmp`, `.ico` — tự chuyển sang chuẩn Windows `.ico` 256×256 thuần Rust, chọn dáng **Squircle / Tròn / Vuông** ngay trong Studio).
-   - **Không bao giờ** chỉnh sửa bất kỳ shortcut `Antigravity.lnk` có sẵn nào trên Desktop, Start Menu hay Taskbar.
-   - Mọi shortcut và icon tạo ra đều được ghi sổ trong `install_manifest.json` -> có thể xóa từng shortcut trong Studio/CLI hoặc xóa sạch toàn bộ khi `uninstall`.
-4. **Zero `.innerHTML` (Chống Stored XSS):** Toàn bộ `Liquid Glass Studio` dựng bằng DOM API thuần (`createElement`, `textContent`, `createElementNS`), không dùng `.innerHTML`.
-5. **Allowlist & Magic-Byte Validation 2 lớp (Rust + JS):**
-   - Mọi khóa cấu hình trong `theme_config.json` và `Import JSON` đều đi qua allowlist cứng, clamp phạm vi số, và chặn CSS injection.
-   - Mọi tệp media/icon đều xác thực bằng **magic bytes nhị phân** (`RIFF/WEBP`, `\x89PNG`, `\xFF\xD8\xFF`, `GIF87a/89a`, MP4 `ftyp`, WebM EBML; ICO cho shortcut) — từ chối tuyệt đối `.svg`, HTML, JS, `http(s)://`, và path traversal (`..`).
-6. **Vệ sinh CDP & Đa cửa sổ:**
-   - Chỉ gắn vào trang `https://127.0.0.1:*`, `workbench`, `launchpad` (chặn `http://127.0.0.1:*` dev server và chặn WebSocket ngoài loopback).
-   - Bỏ `Runtime.enable`, đồng bộ đa cửa sổ bằng delta `{ skipSave: true }` (không gây vòng lặp reinject).
+1. **Cô lập Bridge trong CDP Isolated World (`ag_theme_isolated`):**
+   - Toàn bộ engine (`core.js`, `studio.js`) và hai CDP binding đặc quyền (`agThemeSaveConfig`, `agThemeAction`) chạy **riêng trong CDP Isolated World** (`Page.createIsolatedWorld`), **không** xuất hiện trên `window` của Main World (`typeof window.agThemeAction === 'undefined'`).
+   - Rust daemon xác minh `executionContextId`, giới hạn kích thước payload (`<= 8 MiB` config / `<= 4 MiB` action), và rate-limit từng phiên; mọi native action chạy trên **bounded worker pool 2 thread (`sync_channel(16)`)**.
+2. **Giữ nguyên 100% CSP gốc của Antigravity:** Tuyệt đối **không** gọi `Page.setBypassCSP` và không gọi `Runtime.enable`.
+3. **Không mở Local HTTP Server trong `ag-theme` (0 listening port):**
+   - Bản thân `ag-theme-daemon` mở **0 cổng TCP lắng nghe** (không mở cổng `47821`, không có `Access-Control-Allow-Origin: *`, miễn nhiễm CSRF từ trình duyệt).
+   - *(Lưu ý minh bạch về CDP:* Shortcut riêng mà bạn tạo sẽ khởi chạy Antigravity với `--remote-debugging-port=0` trên loopback `127.0.0.1` thông qua `DevToolsActivePort` để daemon có thể gắn kết cục bộ.)
+   - Ảnh động (GIF/WebP) và **Video nền MP4/WebM** được phát bằng **same-origin CDP `Fetch.enable`** (`*/__ag_theme_media__/*`) -> `Fetch.fulfillRequest` chuẩn **RFC 9110** (`206 Partial Content` theo chunk 2 MiB khi có `Range`, `200 OK` cho `HEAD` / ảnh `<= 15 MiB`, và `413 Content Too Large` kèm `Accept-Ranges: bytes` cho non-Range `GET > 15 MiB`).
+4. **Khóa Origin nghiêm ngặt & Bảo toàn Toàn vẹn Config:**
+   - Chỉ chấp nhận target thuộc `https://127.0.0.1:<port>/...` hoặc `vscode-file://vscode-app/...` (từ chối domain ngoài kể cả URL chứa chữ `workbench`, từ chối `http://` dev server và WebSocket ngoài loopback).
+   - Xác minh top-level frame qua `Page.getFrameTree` và trên mọi `Page.frameNavigated`; tự động detach nếu trang điều hướng ra ngoài origin đã duyệt.
+   - Lưu `theme_config.json` qua **single-writer mutex + monotonic revision + tên file tạm duy nhất + atomic replace** (`MoveFileExW` trên Windows, không bao giờ xóa file cũ trước khi rename), chặn hoàn toàn race condition đa cửa sổ.
+   - WebSocket client RFC 6455 dùng **OS CSPRNG** (`BCryptGenRandom` / `/dev/urandom`) cho nonce & masking key, kiểm duyệt chặt cờ RSV / control frame / fragmentation.
+5. **Custom Shortcut Riêng & Installer An Toàn:**
+   - Từ chối đặt tên `Antigravity` và từ chối ghi đè bất kỳ shortcut sẵn có nào không nằm trong `install_manifest.json`.
+   - Khi xóa shortcut hoặc `uninstall`, chỉ xóa file đã xác thực nằm trong thư mục Desktop / Start Menu / Applications; không bỏ qua lỗi xóa để tránh shortcut mồ côi.
+   - Single-instance lock nguyên tử bằng **Windows Named Mutex** (`Local\ag_theme_daemon_*`) / Unix exclusive lock, và **xác minh tên tiến trình** (`QueryFullProcessImageNameW`) trước khi dừng daemon (chống PID reuse).
+6. **Allowlist, Magic-Byte & Chống Decompression Bomb:**
+   - Zero `.innerHTML` toàn bộ UI Studio (dựng bằng DOM API thuần `createElement`, `textContent`, `createElementNS`).
+   - Mọi media/icon xác thực cả **magic bytes nhị phân** lẫn **kích thước pixel thuần Rust** (PNG/GIF/WebP/JPEG tối đa `8192×8192` và `<= 32 MP`), tổng dung lượng thư viện `themes/media/` tối đa `512 MiB`, khử trùng lặp có đối chiếu byte-for-byte.
 
 ---
 
@@ -32,23 +37,20 @@ Trình tùy biến giao diện **Liquid Glass** (Dark & Light) viết bằng **R
     - *Light (8):* `Mint Apple`, `Citrus Sherbert`, `Retro Raincloud`, `Hanami`, `Sunrise`, `Cotton Candy`, `Lofi Vibes`, `Desert Khaki`
     - *Dark (14):* `Sunset`, `Chroma Glow`, `Forest`, `Crimson`, `Midnight Blurple`, `Mars`, `Dusk`, `Under The Sea`, `Retro Storm`, `Neon Nights`, `Strawberry Lemonade`, `Aurora`, `Sepia`, `Blurple Twilight`
 - **Ảnh tĩnh, Ảnh động (GIF / Animated WebP) & Video nền động (MP4 / WebM):**
-  - Chọn trực tiếp file từ ổ đĩa bằng hộp thoại Windows gốc (streaming 64 KiB chống phình RAM V8, tự chống trùng lặp bằng hash FNV-1a, giới hạn 15 MB ảnh/GIF, 100 MB video).
-  - Chỉnh tốc độ video (`25–200%`), Tạm dừng / Phát, tự động tạm dừng giải mã khi thu nhỏ cửa sổ, và giải phóng decoder hoàn toàn khi chuyển nền.
-- **Hiệu ứng Chuyển động Nền & UI (Ambient FX):**
-  - **Aurora Drift** *(CSS GPU-composited radial orbs)*
-  - **Ken Burns Breathe** *(zoom/trôi mượt cho ảnh & video)*
-  - **Starlight Bokeh** *(30 FPS canvas bokeh hạt sáng)*
-  - **Liquid Ripples** *(30 FPS canvas sóng khúc xạ)*
-  - Tùy chỉnh tốc độ (`25–200%`), cường độ (`10–100%`), và **UI Micro-Animations**.
+  - Chọn trực tiếp file từ ổ đĩa bằng hộp thoại Windows gốc (streaming 64 KiB, giới hạn 15 MiB ảnh/GIF, 100 MiB video, quota thư viện 512 MiB).
+  - Chỉnh tốc độ video (`25–200%`), Tạm dừng / Phát, tự động tạm dừng giải mã khi ẩn cửa sổ hoặc khi bật **OS Reduced Motion** (`prefers-reduced-motion: reduce`), và giải phóng decoder hoàn toàn khi chuyển nền.
+- **Hiệu ứng Chuyển động Nền & UI (Ambient FX) + Accessibility:**
+  - **Aurora Drift**, **Ken Burns Breathe**, **Starlight Bokeh** (30 FPS canvas), **Liquid Ripples** (30 FPS canvas), tôn trọng `prefers-reduced-motion: reduce`.
+  - Modal Studio hỗ trợ `role="dialog"`, `aria-modal="true"`, `Escape` để đóng, và điều khiển bàn phím.
 - **Tạo Custom Shortcut ngay trong Studio hoặc CLI:**
-  - Tab **Custom Shortcuts** trong Studio: nhập tên bất kỳ, tải ảnh làm icon, xem trước 256px dáng **Squircle / Circle / Square**, bấm tạo là có ngay shortcut mới trên Desktop (và tùy chọn Start Menu).
+  - Tab **Custom Shortcuts** trong Studio: nhập tên bất kỳ, tải ảnh làm icon, xem trước 256px dáng **Squircle / Circle / Square**, tự đóng gói Windows `.ico` thuần Rust.
 - **Zero Live Blur & Zero `:has()` + Tương thích Split Browser:**
-  - Pre-bake kính bão hòa màu trên offscreen canvas (`canvas.toBlob()` -> `blob:` URL có LRU cache) cho nền tĩnh; chuyển sang kính trong mượt cho nền video/GIF để chuyển động hiện rõ sau thanh tiêu đề & sidebar.
+  - Pre-bake kính bão hòa màu trên offscreen canvas (`canvas.toBlob()` -> `blob:` URL với full-content 64-bit hash LRU cache) cho nền tĩnh; chuyển sang kính trong cho nền video/GIF.
   - Bảo toàn lỗ cắt `evenodd` cho Split Browser (`data-has-browser-hole`) trên cả lớp video, ảnh động và canvas FX.
 
 ---
 
-## Hướng dẫn Biên dịch & Chạy (Khi bạn sẵn sàng)
+## Hướng dẫn Biên dịch & Chạy
 
 ### 1. Chạy unit + integration tests & biên dịch bản Release
 
@@ -64,7 +66,7 @@ cargo build --release
 .\target\release\ag-theme.exe install --name "Antigravity (Kính Lỏng)" --icon "C:\path\to\my-icon.png"
 ```
 
-*(Hoặc chạy `.\target\release\ag-theme.exe install` với tên mặc định `Antigravity (Liquid Glass)` rồi tạo thêm bao nhiêu shortcut custom tùy thích trong tab **Custom Shortcuts** của Studio.)*
+*(Hoặc chạy `.\target\release\ag-theme.exe install` với tên mặc định `Antigravity (Liquid Glass)` rồi tạo thêm shortcut custom tùy thích trong tab **Custom Shortcuts** của Studio.)*
 
 ### 3. Lệnh quản lý Shortcut & Media qua CLI (hoặc mở `ag-theme.bat`)
 
@@ -85,7 +87,7 @@ cargo build --release
 
 1. Đóng hẳn Antigravity cũ (chuột phải biểu tượng System Tray -> **Quit**).
 2. Mở shortcut riêng bạn vừa tạo trên Desktop.
-3. Kiểm tra trạng thái & xác thực live CDP:
+3. Kiểm tra trạng thái & xác thực live CDP (kiểm tra cả Isolated World `mainWorldBridgeLeaked: false`):
 
 ```powershell
 .\target\release\ag-theme.exe status
@@ -119,24 +121,24 @@ ag-theme/
 │   └── media/                  # Thư viện ảnh/GIF/video người dùng (gitignored)
 ├── icons/                      # File .ico 256px của shortcut riêng (gitignored)
 ├── engine/
-│   ├── core.js                 # Bộ máy Liquid Glass + Video/GIF layer + FX canvas + action bridge
+│   ├── core.js                 # Bộ máy Liquid Glass + Video/GIF layer + FX canvas + isolated bridge
 │   └── studio.js               # Studio 3 tab (Theme & Glass | Media/Video/FX | Custom Shortcuts)
 ├── src/
 │   ├── lib.rs                  # Export module, UTC timestamp, safe_js_json
 │   ├── main.rs                 # CLI ag-theme (build, install, shortcut, media, verify, ...)
 │   ├── bin/daemon.rs           # Daemon chạy ngầm không cửa sổ console
 │   ├── paths.rs                # Dò thư mục gốc, media_dir, icons_dir, DevToolsActivePort
-│   ├── sys.rs                  # Win32/Unix PID, RAM stats, trim working set, breakaway spawn
-│   ├── config.rs               # Allowlist schema, kiểm tra magic bytes WebP/PNG/JPEG, atomic write
+│   ├── sys.rs                  # CSPRNG, MoveFileExW atomic replace, PID identity, Named Mutex
+│   ├── config.rs               # Single-writer mutex, revisions, allowlist schema, magic bytes
 │   ├── ico.rs                  # Bộ đóng gói PNG-in-ICO 256px thuần Rust
-│   ├── media_store.rs          # Thư viện ảnh/GIF/MP4/WebM + magic bytes + RFC 9110 206 Range
-│   ├── ws.rs                   # Loopback-only RFC 6455 WebSocket client thuần Rust (SHA-1)
-│   ├── cdp.rs                  # HTTP /json client, lọc trang Antigravity, verify_live, cleanup
+│   ├── media_store.rs          # Media library + dimension check + quota + RFC 9110 Range
+│   ├── ws.rs                   # Loopback-only RFC 6455 WebSocket client (CSPRNG + frame checks)
+│   ├── cdp.rs                  # HTTP /json client, strict origin filter, verify_live, cleanup
 │   ├── builder.rs              # Trình đóng gói tự chứa + kiểm duyệt CSS/asset traversal
-│   ├── daemon.rs               # Vòng lặp CDP + same-origin Fetch media + worker thread cho actions
-│   └── installer.rs            # Tạo shortcut custom theo manifest + Scheduled Task + uninstall sạch
+│   ├── daemon.rs               # Isolated World CDP loop + bounded worker pool + same-origin Fetch
+│   └── installer.rs            # Overwrite-safe shortcut creator + manifest-scoped uninstaller
 └── tests/
-    └── integration_tests.rs    # Kiểm thử bảo mật, builder, config, ICO, media Range, shortcut, CDP
+    └── integration_tests.rs    # Kiểm thử bảo mật, builder, config, ICO, RFC 9110, manifest, CDP
 ```
 
 ## Giấy phép

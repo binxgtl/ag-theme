@@ -1,11 +1,14 @@
 //! Security-hardened local media store for images, animated GIF/WebP, and MP4/WebM videos.
 //! - Zero HTTP listening sockets: media is served strictly via same-origin CDP `Fetch.fulfillRequest`
 //!   (`*/__ag_theme_media__/*`) so Antigravity's native CSP remains 100% intact.
-//! - Strict binary magic-byte verification (WebP, PNG, JPEG, GIF, MP4, WebM); rejects SVG/HTML/JS/EXE.
-//! - Streaming 64 KiB FNV-1a content deduplication and RFC 9110 Range slicing (2 MiB chunk cap).
+//! - Strict binary magic-byte + pure-Rust image dimension verification (guards against decompression bombs;
+//!   rejects SVG/HTML/JS/EXE).
+//! - Streaming 64 KiB FNV-1a deduplication with byte-for-byte verification, 512 MiB library quota,
+//!   unique temp files + atomic replace, and RFC 9110 compliant Range slicing (2 MiB chunk cap).
 
-use crate::config::{read_config, save_config_merge};
+use crate::config::{next_temp_seq, read_config, save_config_merge};
 use crate::paths::AppPaths;
+use crate::sys::replace_file_atomic;
 use crate::Result;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
@@ -17,6 +20,9 @@ use std::time::UNIX_EPOCH;
 
 pub const MAX_IMAGE_MEDIA_BYTES: u64 = 15 * 1024 * 1024;
 pub const MAX_VIDEO_MEDIA_BYTES: u64 = 100 * 1024 * 1024;
+pub const MAX_MEDIA_LIBRARY_BYTES: u64 = 512 * 1024 * 1024;
+pub const MAX_IMAGE_DIM: u32 = 8192;
+pub const MAX_IMAGE_PIXELS: u64 = 33_554_432; // 32 MP decompression-bomb ceiling
 const STREAM_BUF_BYTES: usize = 64 * 1024;
 /// Caps each HTTP 206 Range response served over CDP WebSocket to 2 MiB for low-latency seeking.
 pub const CDP_RANGE_CHUNK_CAP: u64 = 2 * 1024 * 1024;
@@ -101,6 +107,124 @@ pub fn detect_media_format(header: &[u8]) -> Option<MediaFormat> {
     None
 }
 
+/// Pure-Rust header parser extracting `(width, height)` for PNG, GIF, WebP, and JPEG.
+/// Used to reject truncated headers and decompression-bomb dimensions before accepting images.
+pub fn inspect_image_dimensions(path: &Path, fmt: MediaFormat) -> Option<(u32, u32)> {
+    let mut f = File::open(path).ok()?;
+    match fmt.mime {
+        "image/png" => {
+            let mut b = [0u8; 24];
+            f.read_exact(&mut b).ok()?;
+            if &b[0..8] != b"\x89PNG\r\n\x1a\n" || &b[12..16] != b"IHDR" {
+                return None;
+            }
+            let w = u32::from_be_bytes([b[16], b[17], b[18], b[19]]);
+            let h = u32::from_be_bytes([b[20], b[21], b[22], b[23]]);
+            (w > 0 && h > 0).then_some((w, h))
+        }
+        "image/gif" => {
+            let mut b = [0u8; 10];
+            f.read_exact(&mut b).ok()?;
+            if &b[0..6] != b"GIF87a" && &b[0..6] != b"GIF89a" {
+                return None;
+            }
+            let w = u16::from_le_bytes([b[6], b[7]]) as u32;
+            let h = u16::from_le_bytes([b[8], b[9]]) as u32;
+            (w > 0 && h > 0).then_some((w, h))
+        }
+        "image/webp" => {
+            let mut b = [0u8; 32];
+            let n = f.read(&mut b).ok()?;
+            if n < 25 || &b[0..4] != b"RIFF" || &b[8..12] != b"WEBP" {
+                return None;
+            }
+            match &b[12..16] {
+                b"VP8X" if n >= 30 => {
+                    let w = 1 + u32::from_le_bytes([b[24], b[25], b[26], 0]);
+                    let h = 1 + u32::from_le_bytes([b[27], b[28], b[29], 0]);
+                    (w > 0 && h > 0).then_some((w, h))
+                }
+                b"VP8 " if n >= 30 && b[23..26] == [0x9D, 0x01, 0x2A] => {
+                    let w = (u16::from_le_bytes([b[26], b[27]]) & 0x3FFF) as u32;
+                    let h = (u16::from_le_bytes([b[28], b[29]]) & 0x3FFF) as u32;
+                    (w > 0 && h > 0).then_some((w, h))
+                }
+                b"VP8L" if n >= 25 && b[20] == 0x2F => {
+                    let bits = u32::from_le_bytes([b[21], b[22], b[23], b[24]]);
+                    let w = (bits & 0x3FFF) + 1;
+                    let h = ((bits >> 14) & 0x3FFF) + 1;
+                    Some((w, h))
+                }
+                _ => None,
+            }
+        }
+        "image/jpeg" => inspect_jpeg_dimensions(&mut f),
+        _ => None,
+    }
+}
+
+fn inspect_jpeg_dimensions(f: &mut File) -> Option<(u32, u32)> {
+    let mut soi = [0u8; 2];
+    f.read_exact(&mut soi).ok()?;
+    if soi != [0xFF, 0xD8] {
+        return None;
+    }
+
+    let mut byte = [0u8; 1];
+    for _ in 0..512 {
+        // Seek next 0xFF marker prefix
+        loop {
+            if f.read(&mut byte).ok()? == 0 {
+                return None;
+            }
+            if byte[0] == 0xFF {
+                break;
+            }
+        }
+        // Skip any fill 0xFF bytes
+        let marker = loop {
+            if f.read(&mut byte).ok()? == 0 {
+                return None;
+            }
+            if byte[0] != 0xFF {
+                break byte[0];
+            }
+        };
+
+        if marker == 0xD9 || marker == 0xDA {
+            return None;
+        }
+        if matches!(marker, 0x00 | 0x01 | 0xD0..=0xD8) {
+            continue;
+        }
+
+        let mut len_buf = [0u8; 2];
+        f.read_exact(&mut len_buf).ok()?;
+        let seg_len = u16::from_be_bytes(len_buf) as u64;
+        if seg_len < 2 {
+            return None;
+        }
+
+        // Start Of Frame markers (baseline, extended, progressive, lossless)
+        if matches!(
+            marker,
+            0xC0..=0xC3 | 0xC5..=0xC7 | 0xC9..=0xCB | 0xCD..=0xCF
+        ) {
+            if seg_len < 7 {
+                return None;
+            }
+            let mut sof = [0u8; 5];
+            f.read_exact(&mut sof).ok()?;
+            let h = u16::from_be_bytes([sof[1], sof[2]]) as u32;
+            let w = u16::from_be_bytes([sof[3], sof[4]]) as u32;
+            return (w > 0 && h > 0).then_some((w, h));
+        }
+
+        f.seek(SeekFrom::Current((seg_len - 2) as i64)).ok()?;
+    }
+    None
+}
+
 pub fn is_safe_media_filename(name: &str) -> bool {
     if name.is_empty() || name.len() > 140 {
         return false;
@@ -165,6 +289,48 @@ fn fnv1a_update(mut hash: u64, chunk: &[u8]) -> u64 {
     hash
 }
 
+fn files_identical(a: &Path, b: &Path) -> bool {
+    let (Ok(mut fa), Ok(mut fb)) = (File::open(a), File::open(b)) else {
+        return false;
+    };
+    let mut ba = vec![0u8; STREAM_BUF_BYTES];
+    let mut bb = vec![0u8; STREAM_BUF_BYTES];
+    loop {
+        let Ok(na) = fa.read(&mut ba) else {
+            return false;
+        };
+        let Ok(nb) = fb.read(&mut bb) else {
+            return false;
+        };
+        if na != nb || ba[..na] != bb[..nb] {
+            return false;
+        }
+        if na == 0 {
+            return true;
+        }
+    }
+}
+
+pub fn library_total_bytes(media_dir: &Path) -> u64 {
+    let mut sum = 0u64;
+    if let Ok(entries) = fs::read_dir(media_dir) {
+        for entry in entries.flatten() {
+            let Ok(ft) = entry.file_type() else { continue };
+            if !ft.is_file() {
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !is_safe_media_filename(&name) {
+                continue;
+            }
+            if let Ok(m) = entry.metadata() {
+                sum = sum.saturating_add(m.len());
+            }
+        }
+    }
+    sum
+}
+
 fn resolve_safe_media_path(media_dir: &Path, file_name: &str) -> Option<PathBuf> {
     if !is_safe_media_filename(file_name) || !media_dir.is_dir() {
         return None;
@@ -185,7 +351,8 @@ fn inspect_file_format(path: &Path) -> Option<MediaFormat> {
     detect_media_format(&hdr[..n])
 }
 
-/// Streams a local file from disk into `themes/media/` with magic-byte validation & hash deduplication.
+/// Streams a local file from disk into `themes/media/` with magic-byte + dimension validation,
+/// total library quota enforcement, byte-verified deduplication, and atomic commit.
 pub fn import_media_file(
     paths: &AppPaths,
     src_path: &Path,
@@ -230,10 +397,25 @@ pub fn import_media_file(
         .into());
     }
 
+    if fmt.kind == "image" {
+        let Some((w, h)) = inspect_image_dimensions(src_path, fmt) else {
+            return Err("Image header is malformed or truncated (failed dimension check).".into());
+        };
+        let pixels = u64::from(w).saturating_mul(u64::from(h));
+        if w > MAX_IMAGE_DIM || h > MAX_IMAGE_DIM || pixels > MAX_IMAGE_PIXELS {
+            return Err(format!(
+                "Image dimensions ({w}x{h}) exceed safety ceiling ({MAX_IMAGE_DIM}px max edge, 32 MP max)."
+            )
+            .into());
+        }
+    }
+
     fs::create_dir_all(&paths.media_dir)?;
-    let tmp_path = paths
-        .media_dir
-        .join(format!(".import_{}.tmp", std::process::id()));
+    let tmp_path = paths.media_dir.join(format!(
+        ".import_{}_{}.tmp",
+        std::process::id(),
+        next_temp_seq()
+    ));
 
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     let mut total_written: u64 = 0;
@@ -264,7 +446,7 @@ pub fn import_media_file(
     let hash_hex = format!("{hash:016x}");
     let prefix = format!("{hash_hex}_");
 
-    // Deduplicate: reuse existing file if same 64-bit content hash & identical byte length.
+    // Deduplicate: reuse existing file only after confirming hash prefix, length, AND exact bytes.
     if let Ok(entries) = fs::read_dir(&paths.media_dir) {
         for entry in entries.flatten() {
             let Ok(ft) = entry.file_type() else { continue };
@@ -274,7 +456,7 @@ pub fn import_media_file(
             let existing_name = entry.file_name().to_string_lossy().into_owned();
             if existing_name.starts_with(&prefix) {
                 if let Ok(em) = entry.metadata() {
-                    if em.len() == total_written {
+                    if em.len() == total_written && files_identical(&tmp_path, &entry.path()) {
                         let _ = fs::remove_file(&tmp_path);
                         return Ok(json!({
                             "ok": true,
@@ -292,19 +474,31 @@ pub fn import_media_file(
         }
     }
 
+    let current_bytes = library_total_bytes(&paths.media_dir);
+    if current_bytes.saturating_add(total_written) > MAX_MEDIA_LIBRARY_BYTES {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(format!(
+            "Media library quota exceeded ({} MiB max). Delete unused media before importing.",
+            MAX_MEDIA_LIBRARY_BYTES / (1024 * 1024)
+        )
+        .into());
+    }
+
     let raw_name = src_path
         .file_name()
         .and_then(|n| n.to_str())
         .unwrap_or("media");
-    let final_name = format!("{hash_hex}_{}.{}", sanitize_stem(raw_name), fmt.ext);
-    let dest_path = paths.media_dir.join(&final_name);
+    let stem = sanitize_stem(raw_name);
+    let mut final_name = format!("{hash_hex}_{stem}.{}", fmt.ext);
+    let mut dest_path = paths.media_dir.join(&final_name);
+    if dest_path.exists() {
+        final_name = format!("{hash_hex}_{}_{stem}.{}", next_temp_seq(), fmt.ext);
+        dest_path = paths.media_dir.join(&final_name);
+    }
 
-    if fs::rename(&tmp_path, &dest_path).is_err() {
-        let _ = fs::remove_file(&dest_path);
-        if let Err(err) = fs::rename(&tmp_path, &dest_path) {
-            let _ = fs::remove_file(&tmp_path);
-            return Err(err.into());
-        }
+    if let Err(err) = replace_file_atomic(&tmp_path, &dest_path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(err);
     }
 
     Ok(json!({
@@ -394,7 +588,11 @@ pub fn delete_media(paths: &AppPaths, file_name: &str) -> Result<bool> {
 }
 
 /// Prepares a same-origin CDP `Fetch.fulfillRequest` response for `/__ag_theme_media__/<fileName>`.
-/// Supports RFC 9110 `Range` requests with automatic end-clamping and 2 MiB chunk capping for `<video>`.
+/// Strictly RFC 9110 compliant:
+/// - `Range: bytes=...` -> `206 Partial Content` (2 MiB chunk cap, end-clamped) or `416`.
+/// - Non-range `HEAD` -> `200 OK` with `Accept-Ranges: bytes` & `Content-Length` (for any file size).
+/// - Non-range `GET` `<= 15 MiB` -> `200 OK` with full body.
+/// - Non-range `GET` `> 15 MiB` -> `413 Content Too Large` with `Accept-Ranges: bytes` (never bogus `206`).
 pub fn read_media_cdp_response(
     paths: &AppPaths,
     file_name: &str,
@@ -442,14 +640,12 @@ pub fn read_media_cdp_response(
 
     if let Some(range_val) = range_hdr {
         if let Some(spec) = range_val.trim().strip_prefix("bytes=") {
-            // Take first range spec if multiple comma-separated ranges are provided.
             let first = spec.split(',').next().unwrap_or("").trim();
             let mut parts = first.splitn(2, '-');
             let start_str = parts.next().unwrap_or("").trim();
             let end_str = parts.next().unwrap_or("").trim();
 
             let parsed = if start_str.is_empty() {
-                // Suffix range: bytes=-N
                 end_str.parse::<u64>().ok().and_then(|suffix| {
                     if suffix == 0 {
                         None
@@ -469,7 +665,6 @@ pub fn read_media_cdp_response(
                             if e < s {
                                 None
                             } else {
-                                // RFC 9110: clamp end to last byte position.
                                 Some((s, e.min(total_size - 1)))
                             }
                         })
@@ -501,7 +696,9 @@ pub fn read_media_cdp_response(
                         body_b64: BASE64.encode(b"Read error"),
                     };
                 }
-                BASE64.encode(&buf)
+                let encoded = BASE64.encode(&buf);
+                drop(buf);
+                encoded
             };
 
             return MediaSliceResponse {
@@ -521,39 +718,35 @@ pub fn read_media_cdp_response(
         }
     }
 
-    // Non-range request: serve full image (or first 2 MiB slice as 206 if huge video without Range).
-    if total_size > MAX_IMAGE_MEDIA_BYTES {
-        let end = (CDP_RANGE_CHUNK_CAP - 1).min(total_size - 1);
-        let chunk_len = (end + 1) as usize;
-        let body_b64 = if head_only {
-            String::new()
-        } else {
-            let mut buf = vec![0u8; chunk_len];
-            if file.read_exact(&mut buf).is_err() {
-                return MediaSliceResponse {
-                    status: 500,
-                    headers: vec![("Content-Type".into(), "text/plain".into())],
-                    body_b64: BASE64.encode(b"Read error"),
-                };
-            }
-            BASE64.encode(&buf)
-        };
+    if head_only {
         return MediaSliceResponse {
-            status: 206,
+            status: 200,
             headers: vec![
                 ("Content-Type".into(), fmt.mime.into()),
                 ("Accept-Ranges".into(), "bytes".into()),
-                ("Content-Range".into(), format!("bytes 0-{end}/{total_size}")),
-                ("Content-Length".into(), chunk_len.to_string()),
+                ("Content-Length".into(), total_size.to_string()),
                 ("Cache-Control".into(), "private, max-age=3600".into()),
             ],
-            body_b64,
+            body_b64: String::new(),
         };
     }
 
-    let body_b64 = if head_only {
-        String::new()
-    } else {
+    // RFC 9110: never emit 206 Partial Content for a non-Range GET.
+    // Files larger than MAX_IMAGE_MEDIA_BYTES must be requested with `Range: bytes=...` (standard for <video>).
+    if total_size > MAX_IMAGE_MEDIA_BYTES {
+        let msg = b"Media exceeds single-response limit; use HTTP Range requests.";
+        return MediaSliceResponse {
+            status: 413,
+            headers: vec![
+                ("Content-Type".into(), "text/plain".into()),
+                ("Accept-Ranges".into(), "bytes".into()),
+                ("Content-Length".into(), msg.len().to_string()),
+            ],
+            body_b64: BASE64.encode(msg),
+        };
+    }
+
+    let body_b64 = {
         let mut buf = Vec::with_capacity(total_size as usize);
         if file.read_to_end(&mut buf).is_err() {
             return MediaSliceResponse {
@@ -562,7 +755,9 @@ pub fn read_media_cdp_response(
                 body_b64: BASE64.encode(b"Read error"),
             };
         }
-        BASE64.encode(&buf)
+        let encoded = BASE64.encode(&buf);
+        drop(buf);
+        encoded
     };
 
     MediaSliceResponse {
@@ -649,13 +844,79 @@ mod tests {
 
     #[test]
     fn detects_valid_media_magic_bytes_and_rejects_svg_or_html() {
-        assert_eq!(detect_media_format(b"GIF89a\x01\x00").map(|f| (f.mime, f.animated)), Some(("image/gif", true)));
-        assert_eq!(detect_media_format(b"\x00\x00\x00\x18ftypisom").map(|f| (f.kind, f.mime)), Some(("video", "video/mp4")));
-        assert_eq!(detect_media_format(b"\x1A\x45\xDF\xA3\x9F\x42").map(|f| (f.kind, f.mime)), Some(("video", "video/webm")));
+        assert_eq!(
+            detect_media_format(b"GIF89a\x01\x00").map(|f| (f.mime, f.animated)),
+            Some(("image/gif", true))
+        );
+        assert_eq!(
+            detect_media_format(b"\x00\x00\x00\x18ftypisom").map(|f| (f.kind, f.mime)),
+            Some(("video", "video/mp4"))
+        );
+        assert_eq!(
+            detect_media_format(b"\x1A\x45\xDF\xA3\x9F\x42").map(|f| (f.kind, f.mime)),
+            Some(("video", "video/webm"))
+        );
         assert!(detect_media_format(b"<svg xmlns='http://www.w3.org/2000/svg'/>").is_none());
         assert!(detect_media_format(b"<html><script>alert(1)</script></html>").is_none());
         assert!(is_safe_media_filename("0123456789abcdef_bg.mp4"));
         assert!(!is_safe_media_filename("../secret.mp4"));
         assert!(!is_safe_media_filename(".hidden.mp4"));
+    }
+
+    #[test]
+    fn parses_png_gif_jpeg_and_webp_dimensions_and_blocks_decompression_bombs() {
+        let dir = std::env::temp_dir().join(format!(
+            "ag_img_dim_{}_{}",
+            std::process::id(),
+            next_temp_seq()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let paths = AppPaths::discover(Some(&dir));
+
+        // 1. Valid 1920x1080 PNG
+        let mut png_ok = Vec::from(&b"\x89PNG\r\n\x1a\n"[..]);
+        png_ok.extend_from_slice(&13u32.to_be_bytes());
+        png_ok.extend_from_slice(b"IHDR");
+        png_ok.extend_from_slice(&1920u32.to_be_bytes());
+        png_ok.extend_from_slice(&1080u32.to_be_bytes());
+        png_ok.extend_from_slice(&[8, 6, 0, 0, 0, 0, 0, 0, 0]);
+        let ok_path = dir.join("ok.png");
+        fs::write(&ok_path, &png_ok).unwrap();
+        assert!(import_media_file(&paths, &ok_path, Some("image")).is_ok());
+
+        // 2. Decompression bomb 16000x16000 PNG (only 29 bytes on disk!)
+        let mut png_bomb = Vec::from(&b"\x89PNG\r\n\x1a\n"[..]);
+        png_bomb.extend_from_slice(&13u32.to_be_bytes());
+        png_bomb.extend_from_slice(b"IHDR");
+        png_bomb.extend_from_slice(&16000u32.to_be_bytes());
+        png_bomb.extend_from_slice(&16000u32.to_be_bytes());
+        png_bomb.extend_from_slice(&[8, 6, 0, 0, 0, 0, 0, 0, 0]);
+        let bomb_path = dir.join("bomb.png");
+        fs::write(&bomb_path, &png_bomb).unwrap();
+        assert!(import_media_file(&paths, &bomb_path, Some("image")).is_err());
+
+        // 3. Valid JPEG with APP0 + SOF0 (640x480)
+        let mut jpg = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x04, 0x00, 0x00];
+        jpg.extend_from_slice(&[0xFF, 0xC0, 0x00, 0x0B, 0x08]);
+        jpg.extend_from_slice(&480u16.to_be_bytes());
+        jpg.extend_from_slice(&640u16.to_be_bytes());
+        jpg.extend_from_slice(&[1, 1, 0x11, 0, 0xFF, 0xD9]);
+        let jpg_path = dir.join("ok.jpg");
+        fs::write(&jpg_path, &jpg).unwrap();
+        let fmt = detect_media_format(&jpg).unwrap();
+        assert_eq!(inspect_image_dimensions(&jpg_path, fmt), Some((640, 480)));
+
+        // 4. Valid WebP VP8X (1280x720)
+        let mut webp = Vec::from(&b"RIFF\x20\x00\x00\x00WEBPVP8X\x0a\x00\x00\x00\x02\x00\x00\x00"[..]);
+        let w_m1: u32 = 1280 - 1;
+        let h_m1: u32 = 720 - 1;
+        webp.extend_from_slice(&w_m1.to_le_bytes()[0..3]);
+        webp.extend_from_slice(&h_m1.to_le_bytes()[0..3]);
+        let webp_path = dir.join("ok.webp");
+        fs::write(&webp_path, &webp).unwrap();
+        let wfmt = detect_media_format(&webp).unwrap();
+        assert_eq!(inspect_image_dimensions(&webp_path, wfmt), Some((1280, 720)));
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -1,23 +1,31 @@
 //! Cross-platform installer, custom-name/custom-icon shortcut creator, and manifest-tracked uninstaller.
-//! Security rule: NEVER modifies any existing Antigravity shortcut.
-//! Creates ONLY dedicated custom shortcut(s) tracked in `install_manifest.json` so `uninstall`
-//! or single-shortcut deletion removes 100% of created artifacts cleanly.
+//! Security rules:
+//! - NEVER modifies or overwrites the original `Antigravity.lnk` or any untracked existing shortcut.
+//! - Serializes all `install_manifest.json` updates under `MANIFEST_LOCK`.
+//! - Validates shortcut paths against allowed Desktop / Start Menu / Applications directories and
+//!   never deletes arbitrary files or drops manifest entries if filesystem removal fails.
+//! - Verifies daemon executable identity before terminating any PID.
 
 use crate::builder::{build_payload, BuildOptions};
 use crate::cdp::{cleanup_open_pages, fetch_targets, filter_antigravity_pages};
 use crate::config::atomic_write;
 use crate::ico::{prepare_icon_from_file, write_png_icon_file};
 use crate::paths::{read_port_info, resolve_daemon_exe, resolve_port_file, AppPaths};
-use crate::sys::{is_pid_alive, process_memory_stats, spawn_detached, terminate_pid};
+use crate::sys::{
+    is_ag_theme_process, process_memory_stats, spawn_detached, terminate_daemon_pid,
+};
 use crate::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
 
 pub const DEFAULT_SHORTCUT_NAME: &str = "Antigravity (Liquid Glass)";
+
+static MANIFEST_LOCK: Mutex<()> = Mutex::new(());
 
 #[cfg(windows)]
 const WIN_TASK_NAME: &str = "AgThemeLiquidGlassDaemon";
@@ -65,6 +73,7 @@ pub struct InstallOptions {
 }
 
 /// Validates and normalizes a user-chosen shortcut display name for Windows/macOS/Linux filenames.
+/// Explicitly forbids `"Antigravity"` so the original Antigravity shortcut can never be targeted.
 pub fn sanitize_shortcut_name(raw: &str) -> Result<String> {
     let mut s = raw.trim().to_string();
     if s.to_ascii_lowercase().ends_with(".lnk") && s.len() > 4 {
@@ -82,6 +91,12 @@ pub fn sanitize_shortcut_name(raw: &str) -> Result<String> {
     }) {
         return Err("Shortcut name contains invalid filename characters.".into());
     }
+    if cleaned.eq_ignore_ascii_case("antigravity") {
+        return Err(
+            "Shortcut name 'Antigravity' is reserved to protect your original Antigravity shortcut. Pick a distinct name (e.g. 'Antigravity (Liquid Glass)')."
+                .into(),
+        );
+    }
     let upper_stem = cleaned
         .split('.')
         .next()
@@ -97,22 +112,139 @@ pub fn sanitize_shortcut_name(raw: &str) -> Result<String> {
     Ok(cleaned.to_string())
 }
 
-pub fn read_manifest(paths: &AppPaths) -> InstallManifest {
+/// Checks that a manifest-recorded shortcut path is strictly a managed launcher file inside an
+/// expected Desktop, Start Menu, or Applications directory (and NEVER the original `Antigravity.lnk`).
+pub fn is_managed_shortcut_path(path: &Path) -> bool {
+    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+        return false;
+    };
+    let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+        return false;
+    };
+    if stem.eq_ignore_ascii_case("antigravity") {
+        return false;
+    }
+
+    #[cfg(windows)]
+    {
+        if !ext.eq_ignore_ascii_case("lnk") {
+            return false;
+        }
+        let mut allowed_dirs: Vec<PathBuf> = Vec::new();
+        for env_key in ["USERPROFILE", "OneDrive", "OneDriveConsumer", "OneDriveCommercial", "PUBLIC"] {
+            if let Ok(v) = std::env::var(env_key) {
+                let p = PathBuf::from(&v);
+                allowed_dirs.push(p.join("Desktop"));
+                if env_key == "USERPROFILE" {
+                    allowed_dirs.push(p.join("OneDrive").join("Desktop"));
+                }
+            }
+        }
+        if let Ok(appdata) = std::env::var("APPDATA") {
+            allowed_dirs.push(
+                PathBuf::from(appdata)
+                    .join("Microsoft")
+                    .join("Windows")
+                    .join("Start Menu")
+                    .join("Programs"),
+            );
+        }
+        if let Ok(pd) = std::env::var("ProgramData") {
+            allowed_dirs.push(
+                PathBuf::from(pd)
+                    .join("Microsoft")
+                    .join("Windows")
+                    .join("Start Menu")
+                    .join("Programs"),
+            );
+        }
+        path_inside_allowed_dirs(path, &allowed_dirs)
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        if !ext.eq_ignore_ascii_case("command") {
+            return false;
+        }
+        let home = std::env::var("HOME").unwrap_or_default();
+        if home.is_empty() {
+            return false;
+        }
+        let allowed_dirs = vec![PathBuf::from(home).join("Desktop")];
+        path_inside_allowed_dirs(path, &allowed_dirs)
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        if !ext.eq_ignore_ascii_case("desktop") {
+            return false;
+        }
+        let home = std::env::var("HOME").unwrap_or_default();
+        if home.is_empty() {
+            return false;
+        }
+        let allowed_dirs = vec![
+            PathBuf::from(&home).join(".local/share/applications"),
+            PathBuf::from(&home).join("Desktop"),
+        ];
+        path_inside_allowed_dirs(path, &allowed_dirs)
+    }
+}
+
+fn path_inside_allowed_dirs(target: &Path, allowed_dirs: &[PathBuf]) -> bool {
+    let Some(parent) = target.parent() else {
+        return false;
+    };
+    let parent_canon = fs::canonicalize(parent).ok();
+    let target_canon = fs::canonicalize(target).ok();
+
+    for dir in allowed_dirs {
+        let Ok(dir_canon) = fs::canonicalize(dir) else {
+            continue;
+        };
+        if let Some(ref tc) = target_canon {
+            if tc.starts_with(&dir_canon) {
+                return true;
+            }
+        } else if let Some(ref pc) = parent_canon {
+            if pc.starts_with(&dir_canon) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn is_path_inside_dir(target: &Path, dir: &Path) -> bool {
+    let (Ok(tc), Ok(dc)) = (fs::canonicalize(target), fs::canonicalize(dir)) else {
+        return false;
+    };
+    tc.starts_with(&dc)
+}
+
+fn read_manifest_unlocked(paths: &AppPaths) -> InstallManifest {
     let Ok(raw) = fs::read_to_string(&paths.manifest_json) else {
         return InstallManifest::default();
     };
     serde_json::from_str(&raw).unwrap_or_default()
 }
 
-fn write_manifest(paths: &AppPaths, manifest: &InstallManifest) -> Result<()> {
+fn write_manifest_unlocked(paths: &AppPaths, manifest: &InstallManifest) -> Result<()> {
     let json = serde_json::to_string_pretty(manifest)?;
     atomic_write(&paths.manifest_json, json.as_bytes())
 }
 
+pub fn read_manifest(paths: &AppPaths) -> InstallManifest {
+    let _guard = MANIFEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    read_manifest_unlocked(paths)
+}
+
+/// Returns the running daemon PID ONLY if the process is alive AND its executable image belongs
+/// to `ag-theme` / `ag-theme-daemon` (immune to stale PID reuse).
 pub fn read_running_pid(paths: &AppPaths) -> Option<u32> {
     let raw = fs::read_to_string(&paths.pid_file).ok()?;
     let pid: u32 = raw.trim().parse().ok()?;
-    if pid > 0 && is_pid_alive(pid) {
+    if pid > 0 && is_ag_theme_process(pid) {
         Some(pid)
     } else {
         None
@@ -125,15 +257,18 @@ pub fn stop_daemon(paths: &AppPaths) -> Result<Option<u32>> {
     }
     let raw = fs::read_to_string(&paths.pid_file).unwrap_or_default();
     let pid: u32 = raw.trim().parse().unwrap_or(0);
-    let stopped = if pid > 0 && is_pid_alive(pid) {
-        terminate_pid(pid);
-        for _ in 0..10 {
-            thread::sleep(Duration::from_millis(80));
-            if !is_pid_alive(pid) {
-                break;
+    let stopped = if pid > 0 && is_ag_theme_process(pid) {
+        if terminate_daemon_pid(pid) {
+            for _ in 0..12 {
+                thread::sleep(Duration::from_millis(80));
+                if !is_ag_theme_process(pid) {
+                    break;
+                }
             }
+            Some(pid)
+        } else {
+            return Err(format!("Failed terminating verified daemon PID {pid}").into());
         }
-        Some(pid)
     } else {
         None
     };
@@ -288,9 +423,11 @@ pub fn list_custom_shortcuts(paths: &AppPaths) -> Value {
     Value::Array(items)
 }
 
-/// Removes ONLY a tracked custom shortcut recorded in `install_manifest.json` (never arbitrary files).
+/// Removes ONLY a tracked, path-validated custom shortcut recorded in `install_manifest.json`.
+/// Fails transactionally without dropping the manifest entry if filesystem deletion fails.
 pub fn delete_custom_shortcut(paths: &AppPaths, target_path: &str) -> Result<bool> {
-    let mut manifest = read_manifest(paths);
+    let _guard = MANIFEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut manifest = read_manifest_unlocked(paths);
     let Some(pos) = manifest
         .shortcuts
         .iter()
@@ -298,34 +435,45 @@ pub fn delete_custom_shortcut(paths: &AppPaths, target_path: &str) -> Result<boo
     else {
         return Ok(false);
     };
-    let removed = manifest.shortcuts.remove(pos);
+
+    let candidate = manifest.shortcuts[pos].clone();
+    let p = PathBuf::from(&candidate.path);
+    if !is_managed_shortcut_path(&p) {
+        return Err(format!(
+            "Refusing to delete unmanaged or protected path in manifest: {}",
+            p.display()
+        )
+        .into());
+    }
+
+    if p.exists() {
+        fs::remove_file(&p)?;
+    }
+
+    manifest.shortcuts.remove(pos);
     manifest
         .created_shortcuts
-        .retain(|p| !p.eq_ignore_ascii_case(&removed.path));
+        .retain(|s| !s.eq_ignore_ascii_case(&candidate.path));
 
-    let p = PathBuf::from(&removed.path);
-    if p.is_file() {
-        let _ = fs::remove_file(&p);
-    }
-    if let Some(ref icon_p) = removed.icon_path {
+    if let Some(ref icon_p) = candidate.icon_path {
         let still_used = manifest
             .shortcuts
             .iter()
             .any(|sc| sc.icon_path.as_deref() == Some(icon_p.as_str()));
         if !still_used {
             let ip = PathBuf::from(icon_p);
-            if ip.is_file() && ip.starts_with(&paths.icons_dir) {
+            if ip.is_file() && is_path_inside_dir(&ip, &paths.icons_dir) {
                 let _ = fs::remove_file(&ip);
             }
         }
     }
 
-    write_manifest(paths, &manifest)?;
+    write_manifest_unlocked(paths, &manifest)?;
     Ok(true)
 }
 
 /// Creates a dedicated custom shortcut with user-chosen name & optional custom image icon.
-/// Original Antigravity shortcuts are NEVER modified.
+/// Original Antigravity shortcuts and any existing untracked shortcuts are NEVER modified or overwritten.
 pub fn create_custom_shortcut(
     paths: &AppPaths,
     spec: &ShortcutSpec,
@@ -335,7 +483,8 @@ pub fn create_custom_shortcut(
         _ => DEFAULT_SHORTCUT_NAME.to_string(),
     };
 
-    let mut manifest = read_manifest(paths);
+    let _guard = MANIFEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut manifest = read_manifest_unlocked(paths);
 
     // Prepare custom .ico if user provided PNG bytes (from Studio canvas) or a local image/ico file.
     let prepared_icon: Option<PathBuf> = if let Some(ref png_bytes) = spec.icon_png_bytes {
@@ -394,7 +543,7 @@ pub fn create_custom_shortcut(
         }
     }
 
-    write_manifest(paths, &manifest)?;
+    write_manifest_unlocked(paths, &manifest)?;
     Ok((manifest, created_entries))
 }
 
@@ -422,14 +571,31 @@ fn create_windows_custom_shortcut(
     ));
     let also_sm = if also_start_menu { "$true" } else { "$false" };
 
+    // Only allow updating a shortcut path if it is ALREADY tracked in our own install_manifest.json.
+    let mut tracked_lower: Vec<String> = manifest
+        .shortcuts
+        .iter()
+        .map(|s| s.path.to_lowercase())
+        .chain(manifest.created_shortcuts.iter().map(|s| s.to_lowercase()))
+        .collect();
+    tracked_lower.sort();
+    tracked_lower.dedup();
+    let allowed_ps = if tracked_lower.is_empty() {
+        "@()".to_string()
+    } else {
+        let items: Vec<String> = tracked_lower.iter().map(|s| ps_single_quote(s)).collect();
+        format!("@({})", items.join(", "))
+    };
+
     // Strictly READ-ONLY scan of existing shortcuts to locate Antigravity.exe,
-    // then create ONLY our dedicated custom shortcut without modifying any original .lnk.
+    // then create ONLY our dedicated custom shortcut without ever overwriting untracked .lnk files.
     let ps_script = format!(
         r#"
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $WshShell = New-Object -ComObject WScript.Shell
 $ExplicitExe = {explicit_q}
+$AllowedOverwrite = {allowed_ps}
 $TargetExe = ''
 
 if ($ExplicitExe -and (Test-Path -LiteralPath $ExplicitExe -PathType Leaf)) {{
@@ -498,6 +664,10 @@ $IconLoc = if ($CustomIcon -and (Test-Path -LiteralPath $CustomIcon -PathType Le
 $Created = @()
 foreach ($Dest in $DestDirs) {{
     $LnkPath = Join-Path $Dest {shortcut_name_q}
+    if ((Test-Path -LiteralPath $LnkPath) -and ($AllowedOverwrite -notcontains $LnkPath.ToLowerInvariant())) {{
+        Write-Error "Refusing to overwrite existing untracked shortcut '$LnkPath'. Choose a different shortcut name."
+        exit 3
+    }}
     $Sc = $WshShell.CreateShortcut($LnkPath)
     $Sc.TargetPath = $TargetExe
     $Sc.Arguments = '--remote-debugging-port=0'
@@ -575,7 +745,7 @@ Write-Output $Out
 
 #[cfg(target_os = "macos")]
 fn create_macos_custom_launcher(
-    _manifest: &mut InstallManifest,
+    manifest: &mut InstallManifest,
     display_name: &str,
     icon_ico: Option<&Path>,
 ) -> Result<Vec<ShortcutEntry>> {
@@ -584,12 +754,24 @@ fn create_macos_custom_launcher(
     let launcher = PathBuf::from(&home)
         .join("Desktop")
         .join(format!("{display_name}.command"));
+    let s = launcher.to_string_lossy().into_owned();
+    let tracked = manifest
+        .shortcuts
+        .iter()
+        .any(|sc| sc.path == s)
+        || manifest.created_shortcuts.iter().any(|p| p == &s);
+    if launcher.exists() && !tracked {
+        return Err(format!(
+            "Refusing to overwrite existing untracked launcher '{}'. Choose a different name.",
+            launcher.display()
+        )
+        .into());
+    }
     let content = "#!/usr/bin/env bash\nopen -a Antigravity --args --remote-debugging-port=0\n";
     fs::write(&launcher, content)?;
     let mut perms = fs::metadata(&launcher)?.permissions();
     perms.set_mode(0o755);
     fs::set_permissions(&launcher, perms)?;
-    let s = launcher.to_string_lossy().into_owned();
     println!("[shortcut] Created dedicated macOS launcher: {s}");
     Ok(vec![ShortcutEntry {
         name: display_name.to_string(),
@@ -610,6 +792,19 @@ fn create_linux_custom_desktop_entry(
     let apps_dir = PathBuf::from(&home).join(".local/share/applications");
     fs::create_dir_all(&apps_dir)?;
     let desktop_file = apps_dir.join(format!("ag-theme-{}.desktop", icon_slug(display_name)));
+    let s = desktop_file.to_string_lossy().into_owned();
+    let tracked = manifest
+        .shortcuts
+        .iter()
+        .any(|sc| sc.path == s)
+        || manifest.created_shortcuts.iter().any(|p| p == &s);
+    if desktop_file.exists() && !tracked {
+        return Err(format!(
+            "Refusing to overwrite existing untracked desktop entry '{}'. Choose a different name.",
+            desktop_file.display()
+        )
+        .into());
+    }
     let exe_str = explicit_exe
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|| "antigravity".to_string());
@@ -620,7 +815,6 @@ fn create_linux_custom_desktop_entry(
         "[Desktop Entry]\nType=Application\nName={display_name}\nComment=Antigravity Clean Liquid Glass (Dedicated CDP Shortcut)\nExec=\"{exe_str}\" --remote-debugging-port=0 %U\n{icon_line}Terminal=false\nCategories=Development;IDE;\n"
     );
     fs::write(&desktop_file, content)?;
-    let s = desktop_file.to_string_lossy().into_owned();
     manifest.antigravity_exe = Some(exe_str);
     println!("[shortcut] Created dedicated .desktop launcher: {s}");
     Ok(vec![ShortcutEntry {
@@ -666,7 +860,8 @@ pub fn install(paths: &AppPaths, opts: &InstallOptions) -> Result<()> {
         install_linux_service(paths, &mut manifest, opts.no_startup, opts.watch_themes)?;
     }
 
-    write_manifest(paths, &manifest)?;
+    let _guard = MANIFEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    write_manifest_unlocked(paths, &manifest)?;
     Ok(())
 }
 
@@ -948,32 +1143,67 @@ fn install_linux_service(
 }
 
 pub fn uninstall(paths: &AppPaths) -> Result<()> {
-    let manifest = read_manifest(paths);
+    let _guard = MANIFEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut manifest = read_manifest_unlocked(paths);
+    let mut failed_removals: Vec<String> = Vec::new();
+    let mut remaining_shortcuts: Vec<ShortcutEntry> = Vec::new();
 
-    // 1. Remove ONLY the dedicated shortcut(s) & generated .ico icons created by ag-theme.
+    // 1. Remove ONLY path-validated dedicated shortcut(s) & icons created by ag-theme.
     for entry in &manifest.shortcuts {
         let p = PathBuf::from(&entry.path);
-        if p.is_file() && fs::remove_file(&p).is_ok() {
-            println!("[uninstall] Removed dedicated shortcut: {}", p.display());
+        if !is_managed_shortcut_path(&p) {
+            eprintln!(
+                "[uninstall] Skipped unmanaged or protected path in manifest: {}",
+                p.display()
+            );
+            continue;
         }
-        if let Some(ref ic) = entry.icon_path {
-            let ip = PathBuf::from(ic);
-            if ip.is_file() && ip.starts_with(&paths.icons_dir) {
-                let _ = fs::remove_file(&ip);
+        let mut removed_ok = true;
+        if p.exists() {
+            match fs::remove_file(&p) {
+                Ok(()) => println!("[uninstall] Removed dedicated shortcut: {}", p.display()),
+                Err(e) => {
+                    eprintln!("[uninstall] Failed removing {}: {e}", p.display());
+                    failed_removals.push(entry.path.clone());
+                    remaining_shortcuts.push(entry.clone());
+                    removed_ok = false;
+                }
+            }
+        }
+        if removed_ok {
+            if let Some(ref ic) = entry.icon_path {
+                let ip = PathBuf::from(ic);
+                if ip.is_file() && is_path_inside_dir(&ip, &paths.icons_dir) {
+                    let _ = fs::remove_file(&ip);
+                }
             }
         }
     }
+
+    let mut remaining_created: Vec<String> = Vec::new();
     for sc in &manifest.created_shortcuts {
         let p = PathBuf::from(sc);
-        if p.is_file() && fs::remove_file(&p).is_ok() {
-            println!("[uninstall] Removed dedicated shortcut: {}", p.display());
+        if !is_managed_shortcut_path(&p) {
+            continue;
+        }
+        if p.exists() {
+            match fs::remove_file(&p) {
+                Ok(()) => println!("[uninstall] Removed dedicated shortcut: {}", p.display()),
+                Err(e) => {
+                    eprintln!("[uninstall] Failed removing {}: {e}", p.display());
+                    if !failed_removals.iter().any(|f| f.eq_ignore_ascii_case(sc)) {
+                        failed_removals.push(sc.clone());
+                    }
+                    remaining_created.push(sc.clone());
+                }
+            }
         }
     }
 
     // 2. Remove OS daemon auto-start registration.
     remove_autostart(&manifest);
 
-    // 3. Stop running daemon.
+    // 3. Stop running daemon (verifying executable identity).
     if let Some(pid) = stop_daemon(paths)? {
         println!("[uninstall] Stopped daemon (PID {pid}).");
     } else {
@@ -987,13 +1217,26 @@ pub fn uninstall(paths: &AppPaths) -> Result<()> {
         Err(e) => println!("[uninstall] Skipped live page cleanup ({e})."),
     }
 
-    // 5. Remove install manifest.
-    if paths.manifest_json.is_file() {
-        let _ = fs::remove_file(&paths.manifest_json);
+    // 5. Only remove manifest if every tracked shortcut was cleanly deleted; otherwise retain failures.
+    if failed_removals.is_empty() {
+        if paths.manifest_json.is_file() {
+            let _ = fs::remove_file(&paths.manifest_json);
+        }
+        println!("[uninstall] Done. Clean Liquid Glass theme removed; original Antigravity shortcuts were never modified.");
+        Ok(())
+    } else {
+        manifest.shortcuts = remaining_shortcuts;
+        manifest.created_shortcuts = remaining_created;
+        manifest.task_name = None;
+        manifest.startup_shortcut = None;
+        let _ = write_manifest_unlocked(paths, &manifest);
+        Err(format!(
+            "Uninstall partially completed; failed to remove {} shortcut(s): {}",
+            failed_removals.len(),
+            failed_removals.join(", ")
+        )
+        .into())
     }
-
-    println!("[uninstall] Done. Clean Liquid Glass theme removed; original Antigravity shortcuts were never modified.");
-    Ok(())
 }
 
 fn remove_autostart(manifest: &InstallManifest) {
@@ -1032,7 +1275,7 @@ fn remove_autostart(manifest: &InstallManifest) {
         }
         if let Some(ref custom_startup) = manifest.startup_shortcut {
             let p = PathBuf::from(custom_startup);
-            if p.is_file() {
+            if p.is_file() && is_managed_shortcut_path(&p) {
                 let _ = fs::remove_file(&p);
             }
         }
@@ -1132,7 +1375,7 @@ pub fn print_status(paths: &AppPaths) {
         println!("Daemon:      STOPPED");
     }
 
-    println!("Security:    CSP intact (no setBypassCSP) | HTTP server disabled (same-origin CDP Fetch) | Original shortcuts untouched");
+    println!("Security:    CSP intact | Isolated World CDP bridge | 0 HTTP ports (same-origin Fetch) | Original shortcuts protected");
 
     match read_port_info() {
         Some(info) => {
@@ -1161,15 +1404,46 @@ mod tests {
     use super::*;
 
     #[test]
-    fn validates_custom_shortcut_names() {
+    fn validates_custom_shortcut_names_and_protects_original() {
         assert_eq!(sanitize_shortcut_name("Furina IDE").unwrap(), "Furina IDE");
         assert_eq!(
             sanitize_shortcut_name("  My Glass.lnk  ").unwrap(),
             "My Glass"
         );
         assert!(sanitize_shortcut_name("").is_err());
+        assert!(sanitize_shortcut_name("Antigravity").is_err());
+        assert!(sanitize_shortcut_name("antigravity.lnk").is_err());
         assert!(sanitize_shortcut_name("bad/name").is_err());
         assert!(sanitize_shortcut_name("CON").is_err());
         assert!(sanitize_shortcut_name("a:b").is_err());
+    }
+
+    #[test]
+    fn blocks_unmanaged_paths_from_manifest_deletion() {
+        let dir = std::env::temp_dir().join(format!(
+            "ag_inst_sec_{}_{}",
+            std::process::id(),
+            crate::config::next_temp_seq()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let victim = dir.join("important.txt");
+        fs::write(&victim, b"do not delete").unwrap();
+
+        let paths = AppPaths::discover(Some(&dir));
+        let evil_manifest = InstallManifest {
+            shortcuts: vec![ShortcutEntry {
+                name: "Tampered".into(),
+                path: victim.to_string_lossy().into_owned(),
+                icon_path: None,
+            }],
+            created_shortcuts: vec![victim.to_string_lossy().into_owned()],
+            ..Default::default()
+        };
+        write_manifest_unlocked(&paths, &evil_manifest).unwrap();
+
+        assert!(delete_custom_shortcut(&paths, &victim.to_string_lossy()).is_err());
+        assert!(victim.is_file(), "victim file must remain untouched");
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
