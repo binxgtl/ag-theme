@@ -18,6 +18,7 @@
     animSpeed: 'ag_theme_anim_speed_v1',
     animIntensity: 'ag_theme_anim_int_v1',
     uiAnimations: 'ag_theme_ui_anim_v1',
+    responseCard: 'ag_theme_resp_card_v1',
     videoSpeed: 'ag_theme_vid_speed_v1',
     videoPaused: 'ag_theme_vid_paused_v1',
     glassBlur: 'ag_theme_blur_v1',
@@ -272,6 +273,7 @@
     if (typeof raw.cursorGlint === 'boolean') out.cursorGlint = raw.cursorGlint;
     if (typeof raw.prismRim === 'boolean') out.prismRim = raw.prismRim;
     if (typeof raw.uiAnimations === 'boolean') out.uiAnimations = raw.uiAnimations;
+    if (typeof raw.responseCard === 'boolean') out.responseCard = raw.responseCard;
     if (typeof raw.videoPaused === 'boolean') out.videoPaused = raw.videoPaused;
     if (raw.avatarSize !== undefined) out.avatarSize = clampInt(raw.avatarSize, 22, 52, 32);
     if (raw.avatarRadius !== undefined) out.avatarRadius = clampInt(raw.avatarRadius, 0, 50, 50);
@@ -442,6 +444,7 @@
     const cursorGlint = readBoolStorage(STORAGE.cursorGlint, init.cursorGlint, true);
     const prismRim = readBoolStorage(STORAGE.prismRim, init.prismRim, false);
     const uiAnimations = readBoolStorage(STORAGE.uiAnimations, init.uiAnimations, true);
+    const responseCard = readBoolStorage(STORAGE.responseCard, init.responseCard, false);
     const videoPaused = readBoolStorage(STORAGE.videoPaused, init.videoPaused, false);
 
     const rawCustomWp = localStorage.getItem(STORAGE.customWp);
@@ -473,6 +476,7 @@
       animSpeed,
       animIntensity,
       uiAnimations,
+      responseCard,
       videoSpeed,
       videoPaused,
       glassBlur,
@@ -1263,6 +1267,7 @@
       localStorage.setItem(STORAGE.animSpeed, String(st.animSpeed));
       localStorage.setItem(STORAGE.animIntensity, String(st.animIntensity));
       localStorage.setItem(STORAGE.uiAnimations, String(st.uiAnimations));
+      localStorage.setItem(STORAGE.responseCard, String(st.responseCard));
       localStorage.setItem(STORAGE.videoSpeed, String(st.videoSpeed));
       localStorage.setItem(STORAGE.videoPaused, String(st.videoPaused));
       localStorage.setItem(STORAGE.glassBlur, String(st.glassBlur));
@@ -1916,15 +1921,23 @@
       ${sidebarTextCss}
 
       .agy-shell [data-testid="agent-response"] {
+        ${st.responseCard ? `
         background: ${aiCardBg} !important;
-        ${isLight ? `color: ${uiInk} !important;` : ''}
-        backdrop-filter: none !important;
         border: 1px solid ${aiCardBorder} !important;
         border-radius: 16px !important;
         padding: 13px 17px !important;
         box-shadow: ${liquidBevelShadow}, 0 8px 24px rgba(0, 0, 0, ${isLight ? '0.07' : '0.26'}) !important;
-        box-sizing: border-box !important;
         overflow: hidden !important;
+        ` : `
+        background: transparent !important;
+        border: none !important;
+        border-radius: 0 !important;
+        padding: 0 !important;
+        box-shadow: none !important;
+        `}
+        ${isLight ? `color: ${uiInk} !important;` : ''}
+        backdrop-filter: none !important;
+        box-sizing: border-box !important;
       }
       .agy-shell [data-testid="agent-response"] .md-table-bleed,
       .agy-shell [data-testid="agent-response"] .md-table-host {
@@ -2043,20 +2056,22 @@
       }
 
       .agy-user-bubble-frame {
-        background: ${composerOuterBg} !important;
-        border-radius: 16px !important;
-        box-shadow: 0 6px 22px rgba(0, 0, 0, ${isLight ? '0.10' : '0.38'}), 0 0 14px ${bGlow} !important;
+        background: transparent !important;
+        background-image: none !important;
+        border: none !important;
+        border-radius: 14px !important;
+        box-shadow: none !important;
         position: relative !important;
         overflow: visible !important;
-        padding: 1.25px !important;
+        padding: 0 !important;
       }
       .agy-user-bubble {
         background: ${bBg} !important;
-        border-radius: 14.75px !important;
-        padding: 9px 16px !important;
+        border-radius: 14px !important;
+        padding: 8px 15px !important;
         color: ${bText} !important;
-        border: ${bInnerBorder} !important;
-        box-shadow: ${liquidBevelShadow} !important;
+        border: none !important;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, ${((bIsLight ? 0.72 : 0.12) * specRatio).toFixed(3)}), 0 2px 10px rgba(0, 0, 0, ${bIsLight ? '0.07' : '0.22'}) !important;
         font-weight: 450 !important;
       }
       .agy-user-bubble * {

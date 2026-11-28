@@ -223,7 +223,8 @@ pub fn sanitize_config_map(incoming: &Map<String, Value>) -> Map<String, Value> 
                     clean.insert(key.clone(), v);
                 }
             }
-            "wpEnabled" | "cursorGlint" | "prismRim" | "uiAnimations" | "videoPaused" => {
+            "wpEnabled" | "cursorGlint" | "prismRim" | "uiAnimations" | "videoPaused"
+            | "responseCard" => {
                 if let Some(b) = val.as_bool() {
                     clean.insert(key.clone(), Value::Bool(b));
                 }
