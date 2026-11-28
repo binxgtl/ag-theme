@@ -1,6 +1,6 @@
 [package]
 name = "ag-theme"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2021"
 description = "Clean, security-hardened Rust native Liquid Glass custom theme engine for Antigravity"
 license = "MIT"
@@ -29,6 +29,7 @@ windows-sys = { version = "0.59", features = [
     "Win32_Security_Cryptography",
     "Win32_Storage_FileSystem",
     "Win32_System_Console",
+    "Win32_System_IO",
     "Win32_System_Memory",
     "Win32_System_ProcessStatus",
     "Win32_System_Threading",

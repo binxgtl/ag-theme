@@ -6,10 +6,11 @@
 //!   payload size limits, and per-session rate limits on every binding call.
 //! - Strict origin pinning: verifies top-level frame URL on attach and every `Page.frameNavigated`,
 //!   detaching immediately if a target navigates outside its verified Antigravity origin.
-//! - Bounded 2-thread worker pool (`sync_channel(16)`) for native actions (prevents thread exhaustion).
+//! - Bounded 2-thread worker pool (`sync_channel(16)`) for native actions AND bounded coalescing
+//!   per-session mailbox (zero unbounded queue growth under slow renderers).
 //! - Same-origin CDP `Fetch.enable` (`*/__ag_theme_media__/*`) with RFC 9110 Range compliance.
 //! - Omits `Runtime.enable` to avoid Electron V8 RemoteObject heap retention.
-//! - Serialized single-writer config persistence with monotonic revisions (`{ skipSave: true, rev }`).
+//! - Cross-process locked delta config persistence with persisted monotonic `_rev` + daemon `epoch`.
 
 use crate::builder::{build_payload, BuildOptions};
 use crate::cdp::{
@@ -17,8 +18,7 @@ use crate::cdp::{
     CdpTarget,
 };
 use crate::config::{
-    append_log, current_config_revision, read_config, save_config_merge_rev,
-    validate_image_data_uri,
+    append_log, read_config_with_rev, save_config_patch_locked, validate_image_data_uri,
 };
 use crate::ico::{png_dimensions, MAX_PNG_ICON_BYTES};
 use crate::installer::{
@@ -28,17 +28,19 @@ use crate::media_store::{
     delete_media, import_media_file, list_media, open_native_media_picker, read_media_cdp_response,
 };
 use crate::paths::{read_port_info, resolve_port_file, AppPaths};
-use crate::sys::{acquire_single_instance, register_shutdown_flag, trim_working_set};
+use crate::sys::{
+    acquire_single_instance, fill_random_bytes, register_shutdown_flag, trim_working_set,
+};
 use crate::ws::{WsClient, WsEvent};
 use crate::{safe_js_json, Result};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 use serde_json::{json, Map, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TryRecvError, TrySendError};
+use std::sync::mpsc::{self, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
@@ -55,6 +57,7 @@ const MAX_SAVE_CALLS_PER_10S: u32 = 60;
 const MAX_ACTION_CALLS_PER_10S: u32 = 20;
 const ACTION_POOL_THREADS: usize = 2;
 const ACTION_QUEUE_BOUND: usize = 16;
+const MAX_SESSION_EVAL_QUEUE: usize = 16;
 const TRIM_MIN_INTERVAL: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone)]
@@ -64,15 +67,116 @@ pub struct DaemonOptions {
     pub watch_themes: bool,
 }
 
+#[derive(Debug)]
 enum SessionCmd {
     Reinject,
     SyncConfig { cfg_json: String, rev: u64 },
     EvalIsolated(String),
-    SyncTitleBar { color: &'static str, symbol_color: &'static str },
+    SyncTitleBar {
+        color: &'static str,
+        symbol_color: &'static str,
+    },
     Close,
 }
 
-type SessionMap = Arc<Mutex<HashMap<String, Sender<SessionCmd>>>>;
+#[derive(Default)]
+struct SessionMailboxInner {
+    closed: bool,
+    reinject: bool,
+    sync_config: Option<(String, u64)>,
+    titlebar: Option<(&'static str, &'static str)>,
+    eval_isolated: VecDeque<String>,
+}
+
+/// Bounded, coalescing command mailbox per CDP session.
+/// Coalesces repeated `Reinject`, `SyncConfig`, and `SyncTitleBar` updates to the latest revision
+/// and strictly caps queued isolated-world JS evaluations so slow renderers cannot leak memory.
+#[derive(Default)]
+struct SessionMailbox {
+    inner: Mutex<SessionMailboxInner>,
+}
+
+impl SessionMailbox {
+    fn new() -> Arc<Self> {
+        Arc::new(Self::default())
+    }
+
+    fn request_reinject(&self) {
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if !g.closed {
+            g.reinject = true;
+            // A full reinject reads latest config from disk, superseding any queued sync.
+            g.sync_config = None;
+        }
+    }
+
+    fn request_sync(&self, cfg_json: String, rev: u64) {
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if g.closed {
+            return;
+        }
+        let replace = match g.sync_config {
+            None => true,
+            Some((_, prev_rev)) => rev >= prev_rev,
+        };
+        if replace {
+            g.sync_config = Some((cfg_json, rev));
+        }
+    }
+
+    fn request_titlebar(&self, color: &'static str, symbol_color: &'static str) {
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if !g.closed {
+            g.titlebar = Some((color, symbol_color));
+        }
+    }
+
+    fn push_eval_isolated(&self, expr: String) {
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if g.closed {
+            return;
+        }
+        while g.eval_isolated.len() >= MAX_SESSION_EVAL_QUEUE {
+            g.eval_isolated.pop_front();
+        }
+        g.eval_isolated.push_back(expr);
+    }
+
+    fn request_close(&self) {
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        g.closed = true;
+        g.reinject = false;
+        g.sync_config = None;
+        g.titlebar = None;
+        g.eval_isolated.clear();
+    }
+
+    fn take_next(&self) -> Option<SessionCmd> {
+        let mut g = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        if g.closed {
+            return Some(SessionCmd::Close);
+        }
+        if g.reinject {
+            g.reinject = false;
+            return Some(SessionCmd::Reinject);
+        }
+        if let Some((color, symbol_color)) = g.titlebar.take() {
+            return Some(SessionCmd::SyncTitleBar {
+                color,
+                symbol_color,
+            });
+        }
+        if let Some((cfg_json, rev)) = g.sync_config.take() {
+            return Some(SessionCmd::SyncConfig { cfg_json, rev });
+        }
+        if let Some(expr) = g.eval_isolated.pop_front() {
+            return Some(SessionCmd::EvalIsolated(expr));
+        }
+        None
+    }
+}
+
+type SessionMap = Arc<Mutex<HashMap<String, Arc<SessionMailbox>>>>;
 
 struct PickerGuard;
 
@@ -106,6 +210,18 @@ impl RateWindow {
         self.count += 1;
         true
     }
+}
+
+fn generate_epoch_id() -> String {
+    let mut raw = [0u8; 8];
+    if fill_random_bytes(&mut raw).is_err() {
+        let nanos = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos() as u64;
+        raw = nanos.to_le_bytes();
+    }
+    raw.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 fn maybe_trim_working_set(force: bool) {
@@ -183,7 +299,10 @@ fn extract_header_ci(headers_val: Option<&Value>, target_name: &str) -> Option<S
 
 /// Determines the exact Electron titlebar overlay colors from validated config + `themes.json`.
 /// Only returns hardcoded static hex strings so zero untrusted data ever reaches Main World JS.
-fn resolve_titlebar_colors(paths: &AppPaths, cfg: &Map<String, Value>) -> (&'static str, &'static str) {
+fn resolve_titlebar_colors(
+    paths: &AppPaths,
+    cfg: &Map<String, Value>,
+) -> (&'static str, &'static str) {
     let wp_enabled = cfg.get("wpEnabled").and_then(Value::as_bool).unwrap_or(true);
     if !wp_enabled {
         return ("#111114", "#f8fafc");
@@ -215,19 +334,16 @@ fn build_titlebar_overlay_expr(color: &'static str, symbol_color: &'static str) 
 
 fn broadcast_isolated_eval(sessions: &SessionMap, expr: &str) {
     let map = sessions.lock().unwrap();
-    for tx in map.values() {
-        let _ = tx.send(SessionCmd::EvalIsolated(expr.to_string()));
+    for mb in map.values() {
+        mb.push_eval_isolated(expr.to_string());
     }
 }
 
 fn broadcast_titlebar_sync(paths: &AppPaths, sessions: &SessionMap, cfg: &Map<String, Value>) {
     let (color, symbol_color) = resolve_titlebar_colors(paths, cfg);
     let map = sessions.lock().unwrap();
-    for tx in map.values() {
-        let _ = tx.send(SessionCmd::SyncTitleBar {
-            color,
-            symbol_color,
-        });
+    for mb in map.values() {
+        mb.request_titlebar(color, symbol_color);
     }
 }
 
@@ -242,9 +358,11 @@ fn broadcast_catalogs(paths: &AppPaths, sessions: &SessionMap) {
     broadcast_isolated_eval(sessions, &expr);
 }
 
-/// Reads sanitized config, revision, media catalog, shortcut manifest, and `dist/theme_payload.js` on-demand.
+/// Reads sanitized config, persisted revision, daemon epoch, media catalog, shortcut manifest,
+/// and `dist/theme_payload.js` on-demand.
 fn build_injected_source(
     paths: &AppPaths,
+    epoch: &str,
     missing_logged: &AtomicBool,
     echo_stdout: bool,
 ) -> Option<(String, Map<String, Value>)> {
@@ -263,9 +381,9 @@ fn build_injected_source(
     }
     missing_logged.store(false, Ordering::Relaxed);
 
-    let cfg = read_config(&paths.config_json);
-    let rev = current_config_revision();
+    let (cfg, rev) = read_config_with_rev(&paths.config_json);
     let cfg_json = safe_js_json(&Value::Object(cfg.clone())).unwrap_or_else(|_| "{}".into());
+    let epoch_json = safe_js_json(&Value::String(epoch.to_string())).unwrap_or_else(|_| r#""""#.into());
     let media_json =
         safe_js_json(&list_media(paths)).unwrap_or_else(|_| r#"{"images":[],"videos":[]}"#.into());
     let shortcuts_json =
@@ -284,11 +402,13 @@ fn build_injected_source(
     };
 
     let mut out = String::with_capacity(
-        cfg_json.len() + media_json.len() + shortcuts_json.len() + payload_code.len() + 256,
+        cfg_json.len() + media_json.len() + shortcuts_json.len() + payload_code.len() + 320,
     );
     out.push_str("window.__AG_THEME_INITIAL_CONFIG__ = ");
     out.push_str(&cfg_json);
-    out.push_str(&format!(";\nwindow.__AG_THEME_LAST_REV__ = {rev};\n"));
+    out.push_str(&format!(
+        ";\nwindow.__AG_THEME_EPOCH__ = {epoch_json};\nwindow.__AG_THEME_LAST_REV__ = {rev};\n"
+    ));
     out.push_str("window.__AG_THEME_MEDIA__ = ");
     out.push_str(&media_json);
     out.push_str(";\nwindow.__AG_THEME_SHORTCUTS__ = ");
@@ -301,7 +421,7 @@ fn build_injected_source(
 struct ActionJob {
     raw_payload: String,
     paths: Arc<AppPaths>,
-    self_tx: Sender<SessionCmd>,
+    self_mailbox: Arc<SessionMailbox>,
     sessions: SessionMap,
     echo_stdout: bool,
 }
@@ -341,7 +461,7 @@ impl ActionPool {
                 .and_then(|v| v.get("reqId").cloned())
                 .unwrap_or(Value::Null);
             send_action_error(
-                &rejected.self_tx,
+                &rejected.self_mailbox,
                 req_id,
                 "Daemon action queue is busy; try again shortly.",
             );
@@ -349,7 +469,7 @@ impl ActionPool {
     }
 }
 
-fn send_action_error(self_tx: &Sender<SessionCmd>, req_id: Value, message: &str) {
+fn send_action_error(mailbox: &SessionMailbox, req_id: Value, message: &str) {
     let resp = json!({
         "reqId": req_id,
         "ok": false,
@@ -359,7 +479,7 @@ fn send_action_error(self_tx: &Sender<SessionCmd>, req_id: Value, message: &str)
         let expr = format!(
             "if (window.__AG_THEME_ACTION_RESULT__) {{ window.__AG_THEME_ACTION_RESULT__({resp_json}); }}"
         );
-        let _ = self_tx.send(SessionCmd::EvalIsolated(expr));
+        mailbox.push_eval_isolated(expr);
     }
 }
 
@@ -367,7 +487,7 @@ fn execute_action_job(job: ActionJob) {
     let ActionJob {
         raw_payload,
         paths,
-        self_tx,
+        self_mailbox,
         sessions,
         echo_stdout,
     } = job;
@@ -476,15 +596,11 @@ fn execute_action_job(job: ActionJob) {
                 Ok(deleted) => {
                     let media = list_media(&paths);
                     broadcast_catalogs(&paths, &sessions);
-                    let cfg = read_config(&paths.config_json);
-                    let rev = current_config_revision();
+                    let (cfg, rev) = read_config_with_rev(&paths.config_json);
                     if let Ok(cfg_json) = safe_js_json(&Value::Object(cfg.clone())) {
                         let map = sessions.lock().unwrap();
-                        for tx in map.values() {
-                            let _ = tx.send(SessionCmd::SyncConfig {
-                                cfg_json: cfg_json.clone(),
-                                rev,
-                            });
+                        for mb in map.values() {
+                            mb.request_sync(cfg_json.clone(), rev);
                         }
                     }
                     broadcast_titlebar_sync(&paths, &sessions, &cfg);
@@ -534,7 +650,8 @@ fn execute_action_job(job: ActionJob) {
                                 }
                             }
                             None => Err(
-                                "Icon image failed PNG magic-byte or size validation.".into(),
+                                "Icon image failed PNG magic-byte, dimension, or size validation."
+                                    .into(),
                             ),
                         }
                     }
@@ -617,7 +734,7 @@ fn execute_action_job(job: ActionJob) {
         let expr = format!(
             "if (window.__AG_THEME_ACTION_RESULT__) {{ window.__AG_THEME_ACTION_RESULT__({resp_json}); }}"
         );
-        let _ = self_tx.send(SessionCmd::EvalIsolated(expr));
+        self_mailbox.push_eval_isolated(expr);
     }
     maybe_trim_working_set(false);
 }
@@ -625,13 +742,13 @@ fn execute_action_job(job: ActionJob) {
 fn spawn_session(
     target: CdpTarget,
     paths: Arc<AppPaths>,
+    epoch: Arc<String>,
     sessions: SessionMap,
     action_pool: Arc<ActionPool>,
     missing_logged: Arc<AtomicBool>,
     echo_stdout: bool,
 ) {
-    let (tx, rx) = mpsc::channel::<SessionCmd>();
-    let self_tx = tx.clone();
+    let mailbox = SessionMailbox::new();
     let target_id = target.id.clone();
 
     {
@@ -639,7 +756,7 @@ fn spawn_session(
         if map.contains_key(&target_id) {
             return;
         }
-        map.insert(target_id.clone(), tx);
+        map.insert(target_id.clone(), Arc::clone(&mailbox));
     }
 
     let thread_name = format!("cdp-{}", &target_id[..target_id.len().min(8)]);
@@ -652,9 +769,9 @@ fn spawn_session(
     let res = builder.spawn(move || {
         run_session_loop(
             target,
-            rx,
-            self_tx,
+            mailbox,
             &paths,
+            &epoch,
             &sessions,
             &action_pool,
             &missing_logged,
@@ -671,9 +788,9 @@ fn spawn_session(
 
 fn run_session_loop(
     target: CdpTarget,
-    rx: Receiver<SessionCmd>,
-    self_tx: Sender<SessionCmd>,
+    mailbox: Arc<SessionMailbox>,
     paths: &Arc<AppPaths>,
+    epoch: &str,
     sessions: &SessionMap,
     action_pool: &Arc<ActionPool>,
     missing_logged: &AtomicBool,
@@ -698,13 +815,14 @@ fn run_session_loop(
         }
     };
 
+    let epoch_json = safe_js_json(&Value::String(epoch.to_string())).unwrap_or_else(|_| r#""""#.into());
     let mut next_id: u64 = 1;
     let mut main_frame_id: Option<String> = None;
     let mut isolated_ctx_id: Option<u64> = None;
     let mut doc_script_id: Option<String> = None;
     let mut pending_create_world_id: Option<u64> = None;
     let mut pending_doc_script_call_id: Option<u64> = None;
-    let mut pending_eval_queue: Vec<String> = Vec::new();
+    let mut pending_eval_queue: VecDeque<String> = VecDeque::new();
     let mut save_rate = RateWindow::new();
     let mut action_rate = RateWindow::new();
 
@@ -726,7 +844,8 @@ fn run_session_loop(
                              doc_script_id: &mut Option<String>,
                              pending_doc_script_call_id: &mut Option<u64>|
      -> Result<()> {
-        let Some((src, cfg)) = build_injected_source(paths, missing_logged, echo_stdout) else {
+        let Some((src, cfg)) = build_injected_source(paths, epoch, missing_logged, echo_stdout)
+        else {
             return Ok(());
         };
         if let Some(old_id) = doc_script_id.take() {
@@ -799,9 +918,9 @@ fn run_session_loop(
         };
 
     while !SHUTDOWN.load(Ordering::Relaxed) {
-        loop {
-            match rx.try_recv() {
-                Ok(SessionCmd::Reinject) => {
+        while let Some(cmd) = mailbox.take_next() {
+            match cmd {
+                SessionCmd::Reinject => {
                     if let Some(ctx_id) = isolated_ctx_id {
                         if inject_into_world(
                             &mut ws,
@@ -829,9 +948,9 @@ fn run_session_loop(
                         }
                     }
                 }
-                Ok(SessionCmd::SyncConfig { cfg_json, rev }) => {
+                SessionCmd::SyncConfig { cfg_json, rev } => {
                     let expr = format!(
-                        "window.__AG_THEME_INITIAL_CONFIG__ = {cfg_json}; if (window.__AG_THEME_APPLY__) {{ window.__AG_THEME_APPLY__({cfg_json}, {{ skipSave: true, rev: {rev} }}); }}"
+                        "window.__AG_THEME_INITIAL_CONFIG__ = {cfg_json}; if (window.__AG_THEME_APPLY__) {{ window.__AG_THEME_APPLY__({cfg_json}, {{ skipSave: true, rev: {rev}, epoch: {epoch_json} }}); }}"
                     );
                     if let Some(ctx_id) = isolated_ctx_id {
                         if send_cdp(
@@ -848,11 +967,14 @@ fn run_session_loop(
                         {
                             return;
                         }
-                    } else if pending_eval_queue.len() < 16 {
-                        pending_eval_queue.push(expr);
+                    } else {
+                        while pending_eval_queue.len() >= MAX_SESSION_EVAL_QUEUE {
+                            pending_eval_queue.pop_front();
+                        }
+                        pending_eval_queue.push_back(expr);
                     }
                 }
-                Ok(SessionCmd::EvalIsolated(expr)) => {
+                SessionCmd::EvalIsolated(expr) => {
                     if let Some(ctx_id) = isolated_ctx_id {
                         if send_cdp(
                             &mut ws,
@@ -868,14 +990,17 @@ fn run_session_loop(
                         {
                             return;
                         }
-                    } else if pending_eval_queue.len() < 16 {
-                        pending_eval_queue.push(expr);
+                    } else {
+                        while pending_eval_queue.len() >= MAX_SESSION_EVAL_QUEUE {
+                            pending_eval_queue.pop_front();
+                        }
+                        pending_eval_queue.push_back(expr);
                     }
                 }
-                Ok(SessionCmd::SyncTitleBar {
+                SessionCmd::SyncTitleBar {
                     color,
                     symbol_color,
-                }) => {
+                } => {
                     let expr = build_titlebar_overlay_expr(color, symbol_color);
                     if send_cdp(
                         &mut ws,
@@ -888,11 +1013,10 @@ fn run_session_loop(
                         return;
                     }
                 }
-                Ok(SessionCmd::Close) | Err(TryRecvError::Disconnected) => {
+                SessionCmd::Close => {
                     ws.close();
                     return;
                 }
-                Err(TryRecvError::Empty) => break,
             }
         }
 
@@ -1018,14 +1142,14 @@ fn run_session_loop(
                             append_log(
                                 &paths.log_file,
                                 &format!(
-                                    "Attached target {} ({}, isolatedWorld={}, ctx={})",
-                                    target.id, target.url, ISOLATED_WORLD_NAME, ctx_id
+                                    "Attached target {} ({}, isolatedWorld={}, ctx={}, epoch={})",
+                                    target.id, target.url, ISOLATED_WORLD_NAME, ctx_id, epoch
                                 ),
                                 echo_stdout,
                             );
                         }
 
-                        for queued in pending_eval_queue.drain(..) {
+                        while let Some(queued) = pending_eval_queue.pop_front() {
                             let _ = send_cdp(
                                 &mut ws,
                                 &mut next_id,
@@ -1064,7 +1188,6 @@ fn run_session_loop(
                         .and_then(Value::as_str)
                         .unwrap_or("GET");
 
-                    // Enforce strict same-origin media delivery matching the pinned Antigravity origin.
                     let same_origin =
                         origin_of_url(url).as_deref() == Some(pinned_origin.as_str());
                     let Some(file_name) = same_origin
@@ -1178,17 +1301,45 @@ fn run_session_loop(
                         }
                         match serde_json::from_str::<Value>(raw_payload) {
                             Ok(Value::Object(incoming)) => {
-                                match save_config_merge_rev(&paths.config_json, &incoming) {
-                                    Ok((merged, rev)) => {
-                                        broadcast_titlebar_sync(paths, sessions, &merged);
-                                        if let Ok(cfg_json) = safe_js_json(&Value::Object(merged)) {
+                                // Support delta `{ baseRev, patch }` protocol + legacy flat patch fallback.
+                                let (base_rev, patch_ref) =
+                                    if let Some(Value::Object(p)) = incoming.get("patch") {
+                                        (incoming.get("baseRev").and_then(Value::as_u64), p)
+                                    } else {
+                                        (None, &incoming)
+                                    };
+
+                                if patch_ref.is_empty() {
+                                    continue;
+                                }
+
+                                match save_config_patch_locked(&paths.config_json, patch_ref) {
+                                    Ok(res) => {
+                                        broadcast_titlebar_sync(paths, sessions, &res.merged);
+                                        if let Ok(cfg_json) =
+                                            safe_js_json(&Value::Object(res.merged))
+                                        {
+                                            let sender_stale = base_rev != Some(res.prev_rev);
                                             let map = sessions.lock().unwrap();
-                                            for (other_id, other_tx) in map.iter() {
+                                            for (other_id, other_mb) in map.iter() {
                                                 if other_id != &target.id {
-                                                    let _ = other_tx.send(SessionCmd::SyncConfig {
-                                                        cfg_json: cfg_json.clone(),
-                                                        rev,
-                                                    });
+                                                    other_mb.request_sync(
+                                                        cfg_json.clone(),
+                                                        res.new_rev,
+                                                    );
+                                                } else if sender_stale {
+                                                    // Another window or CLI wrote since baseRev:
+                                                    // push authoritative merged config back to sender.
+                                                    other_mb.request_sync(
+                                                        cfg_json.clone(),
+                                                        res.new_rev,
+                                                    );
+                                                } else {
+                                                    let ack = format!(
+                                                        "if (window.__AG_THEME_ON_SAVE_ACK__) {{ window.__AG_THEME_ON_SAVE_ACK__({epoch_json}, {}); }}",
+                                                        res.new_rev
+                                                    );
+                                                    other_mb.push_eval_isolated(ack);
                                                 }
                                             }
                                         }
@@ -1215,7 +1366,11 @@ fn run_session_loop(
                                 "Blocked oversized agThemeAction payload.",
                                 echo_stdout,
                             );
-                            send_action_error(&self_tx, Value::Null, "Action payload exceeds 4 MiB limit.");
+                            send_action_error(
+                                &mailbox,
+                                Value::Null,
+                                "Action payload exceeds 4 MiB limit.",
+                            );
                             continue;
                         }
                         if !action_rate.allow(MAX_ACTION_CALLS_PER_10S) {
@@ -1224,7 +1379,7 @@ fn run_session_loop(
                                 .and_then(|v| v.get("reqId").cloned())
                                 .unwrap_or(Value::Null);
                             send_action_error(
-                                &self_tx,
+                                &mailbox,
                                 req_id,
                                 "Rate limit exceeded; please slow down.",
                             );
@@ -1233,7 +1388,7 @@ fn run_session_loop(
                         action_pool.submit(ActionJob {
                             raw_payload: raw_payload.to_string(),
                             paths: Arc::clone(paths),
-                            self_tx: self_tx.clone(),
+                            self_mailbox: Arc::clone(&mailbox),
                             sessions: Arc::clone(sessions),
                             echo_stdout,
                         });
@@ -1304,8 +1459,8 @@ fn run_session_loop(
 
 fn close_all_sessions(sessions: &SessionMap) {
     let mut map = sessions.lock().unwrap();
-    for (_id, tx) in map.drain() {
-        let _ = tx.send(SessionCmd::Close);
+    for (_id, mb) in map.drain() {
+        mb.request_close();
     }
 }
 
@@ -1325,6 +1480,7 @@ pub fn run(opts: DaemonOptions) -> Result<()> {
     };
 
     let paths = Arc::new(opts.paths);
+    let epoch = Arc::new(generate_epoch_id());
     let sessions: SessionMap = Arc::new(Mutex::new(HashMap::new()));
     let action_pool = ActionPool::new();
     let missing_logged = Arc::new(AtomicBool::new(false));
@@ -1332,10 +1488,11 @@ pub fn run(opts: DaemonOptions) -> Result<()> {
     append_log(
         &paths.log_file,
         &format!(
-            "Clean Liquid Glass daemon v{} started (PID {}, os={}, portFile={}, watchThemes={}, isolatedWorld={}, cspBypass=false, httpServer=none).",
+            "Clean Liquid Glass daemon v{} started (PID {}, os={}, epoch={}, portFile={}, watchThemes={}, isolatedWorld={}, cspBypass=false, httpServer=none).",
             env!("CARGO_PKG_VERSION"),
             std::process::id(),
             std::env::consts::OS,
+            epoch,
             resolve_port_file().display(),
             opts.watch_themes,
             ISOLATED_WORLD_NAME,
@@ -1401,8 +1558,8 @@ pub fn run(opts: DaemonOptions) -> Result<()> {
                     opts.echo_stdout,
                 );
                 let map = sessions.lock().unwrap();
-                for tx in map.values() {
-                    let _ = tx.send(SessionCmd::Reinject);
+                for mb in map.values() {
+                    mb.request_reinject();
                 }
             }
         }
@@ -1427,8 +1584,8 @@ pub fn run(opts: DaemonOptions) -> Result<()> {
                             .cloned()
                             .collect();
                         for id in stale_ids {
-                            if let Some(tx) = map.remove(&id) {
-                                let _ = tx.send(SessionCmd::Close);
+                            if let Some(mb) = map.remove(&id) {
+                                mb.request_close();
                             }
                         }
                     }
@@ -1437,6 +1594,7 @@ pub fn run(opts: DaemonOptions) -> Result<()> {
                         spawn_session(
                             page,
                             Arc::clone(&paths),
+                            Arc::clone(&epoch),
                             Arc::clone(&sessions),
                             Arc::clone(&action_pool),
                             Arc::clone(&missing_logged),
@@ -1490,5 +1648,39 @@ mod tests {
             assert!(rw.allow(5));
         }
         assert!(!rw.allow(5));
+    }
+
+    #[test]
+    fn session_mailbox_coalesces_syncs_and_bounds_eval_queue() {
+        let mb = SessionMailbox::new();
+        for rev in 1..=50u64 {
+            mb.request_sync(format!("{{\"glassBlur\":{rev}}}"), rev);
+        }
+        // Stale lower revision must not replace latest rev=50
+        mb.request_sync("{\"glassBlur\":3}".into(), 3);
+
+        match mb.take_next() {
+            Some(SessionCmd::SyncConfig { rev, cfg_json }) => {
+                assert_eq!(rev, 50);
+                assert!(cfg_json.contains("50"));
+            }
+            other => panic!("Expected coalesced SyncConfig(50), got {other:?}"),
+        }
+        assert!(mb.take_next().is_none(), "coalesced sync should emit once");
+
+        // Bounded eval queue keeps strictly the newest MAX_SESSION_EVAL_QUEUE items
+        for i in 0..(MAX_SESSION_EVAL_QUEUE + 10) {
+            mb.push_eval_isolated(format!("eval_{i}"));
+        }
+        let mut drained = Vec::new();
+        while let Some(SessionCmd::EvalIsolated(s)) = mb.take_next() {
+            drained.push(s);
+        }
+        assert_eq!(drained.len(), MAX_SESSION_EVAL_QUEUE);
+        assert_eq!(drained.first().map(String::as_str), Some("eval_10"));
+        assert_eq!(
+            drained.last().map(String::as_str),
+            Some(format!("eval_{}", MAX_SESSION_EVAL_QUEUE + 9).as_str())
+        );
     }
 }

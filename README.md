@@ -4,28 +4,29 @@ Trình tùy biến giao diện **Liquid Glass** (Dark & Light) viết bằng **R
 
 ---
 
-## Kiến trúc Bảo mật (Security-First Design — v0.2.0 Hardened)
+## Kiến trúc Bảo mật (Security-First Design — v0.2.1 Hardened)
 
-1. **Cô lập Bridge trong CDP Isolated World (`ag_theme_isolated`):**
+1. **Cô lập Bridge trong CDP Isolated World (`ag_theme_isolated`) & Chống DOM Click Giả Lập:**
    - Toàn bộ engine (`core.js`, `studio.js`) và hai CDP binding đặc quyền (`agThemeSaveConfig`, `agThemeAction`) chạy **riêng trong CDP Isolated World** (`Page.createIsolatedWorld`), **không** xuất hiện trên `window` của Main World (`typeof window.agThemeAction === 'undefined'`).
-   - Rust daemon xác minh `executionContextId`, giới hạn kích thước payload (`<= 8 MiB` config / `<= 4 MiB` action), và rate-limit từng phiên; mọi native action chạy trên **bounded worker pool 2 thread (`sync_channel(16)`)**.
+   - Rust daemon xác minh `executionContextId`, giới hạn kích thước payload (`<= 8 MiB` config / `<= 4 MiB` action), rate-limit từng phiên; mọi native action chạy trên **bounded worker pool 2 thread (`sync_channel(16)`)**, và mỗi phiên CDP dùng **bounded coalescing `SessionMailbox`** (chống phình hàng đợi khi renderer chậm).
+   - Mọi nút mở Studio và thao tác điều khiển/xóa trong Studio đều kiểm tra **`Event.isTrusted === true`** (chặn click tổng hợp từ Main World qua DOM dùng chung) và yêu cầu **xác nhận 2 bước** (`Confirm?` / `Confirm Remove?`) khi xóa media hoặc shortcut.
 2. **Giữ nguyên 100% CSP gốc của Antigravity:** Tuyệt đối **không** gọi `Page.setBypassCSP` và không gọi `Runtime.enable`.
 3. **Không mở Local HTTP Server trong `ag-theme` (0 listening port):**
    - Bản thân `ag-theme-daemon` mở **0 cổng TCP lắng nghe** (không mở cổng `47821`, không có `Access-Control-Allow-Origin: *`, miễn nhiễm CSRF từ trình duyệt).
    - *(Lưu ý minh bạch về CDP:* Shortcut riêng mà bạn tạo sẽ khởi chạy Antigravity với `--remote-debugging-port=0` trên loopback `127.0.0.1` thông qua `DevToolsActivePort` để daemon có thể gắn kết cục bộ.)
    - Ảnh động (GIF/WebP) và **Video nền MP4/WebM** được phát bằng **same-origin CDP `Fetch.enable`** (`*/__ag_theme_media__/*`) -> `Fetch.fulfillRequest` chuẩn **RFC 9110** (`206 Partial Content` theo chunk 2 MiB khi có `Range`, `200 OK` cho `HEAD` / ảnh `<= 15 MiB`, và `413 Content Too Large` kèm `Accept-Ranges: bytes` cho non-Range `GET > 15 MiB`).
-4. **Khóa Origin nghiêm ngặt & Bảo toàn Toàn vẹn Config:**
+4. **Khóa Origin nghiêm ngặt & Toàn vẹn Đa Cửa Sổ / Đa Tiến Trình:**
    - Chỉ chấp nhận target thuộc `https://127.0.0.1:<port>/...` hoặc `vscode-file://vscode-app/...` (từ chối domain ngoài kể cả URL chứa chữ `workbench`, từ chối `http://` dev server và WebSocket ngoài loopback).
    - Xác minh top-level frame qua `Page.getFrameTree` và trên mọi `Page.frameNavigated`; tự động detach nếu trang điều hướng ra ngoài origin đã duyệt.
-   - Lưu `theme_config.json` qua **single-writer mutex + monotonic revision + tên file tạm duy nhất + atomic replace** (`MoveFileExW` trên Windows, không bao giờ xóa file cũ trước khi rename), chặn hoàn toàn race condition đa cửa sổ.
+   - Lưu `theme_config.json` theo giao thức delta **`{ baseRev, patch }`** dưới **khóa liên tiến trình cấp OS** (`LockFileEx` / `flock`), lưu bền vững **`_rev`** trên đĩa kết hợp **`epoch`** CSPRNG (không mất cập nhật đa cửa sổ, không reset revision khi restart daemon), ghi file tạm duy nhất + atomic replace (`MoveFileExW`).
    - WebSocket client RFC 6455 dùng **OS CSPRNG** (`BCryptGenRandom` / `/dev/urandom`) cho nonce & masking key, kiểm duyệt chặt cờ RSV / control frame / fragmentation.
-5. **Custom Shortcut Riêng & Installer An Toàn:**
+5. **Custom Shortcut Riêng & Installer Transactional An Toàn:**
    - Từ chối đặt tên `Antigravity` và từ chối ghi đè bất kỳ shortcut sẵn có nào không nằm trong `install_manifest.json`.
-   - Khi xóa shortcut hoặc `uninstall`, chỉ xóa file đã xác thực nằm trong thư mục Desktop / Start Menu / Applications; không bỏ qua lỗi xóa để tránh shortcut mồ côi.
+   - `install()` có **rollback journal** tự dọn shortcut/icon mới tạo và khôi phục manifest cũ nếu bước cài service/daemon lỗi; khóa manifest liên tiến trình `.manifest.lock`; xác minh quyền sở hữu Scheduled Task / Startup shortcut trước khi gỡ và không bỏ qua lỗi xóa file.
    - Single-instance lock nguyên tử bằng **Windows Named Mutex** (`Local\ag_theme_daemon_*`) / Unix exclusive lock, và **xác minh tên tiến trình** (`QueryFullProcessImageNameW`) trước khi dừng daemon (chống PID reuse).
-6. **Allowlist, Magic-Byte & Chống Decompression Bomb:**
+6. **Allowlist, Magic-Byte & Chống Decompression Bomb Thống Nhất:**
    - Zero `.innerHTML` toàn bộ UI Studio (dựng bằng DOM API thuần `createElement`, `textContent`, `createElementNS`).
-   - Mọi media/icon xác thực cả **magic bytes nhị phân** lẫn **kích thước pixel thuần Rust** (PNG/GIF/WebP/JPEG tối đa `8192×8192` và `<= 32 MP`), tổng dung lượng thư viện `themes/media/` tối đa `512 MiB`, khử trùng lặp có đối chiếu byte-for-byte.
+   - Dùng chung bộ đọc kích thước pixel thuần Rust cho **cả file media lẫn ảnh inline data URI** (`customWp` / `userAvatar` / `agentAvatar` / icon PNG): wallpaper `<= 8192×8192` (`<= 32 MP`), avatar `<= 2048×2048` (`<= 4 MP`), quota thư viện `themes/media/` `<= 512 MiB` khóa nguyên tử bằng `.media.lock`, khử trùng lặp có đối chiếu byte-for-byte.
 
 ---
 

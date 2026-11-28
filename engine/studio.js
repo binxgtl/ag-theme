@@ -357,6 +357,37 @@ function mountLiquidGlassStudio(ctx) {
     }, { signal: window.__AG_THEME_MODAL_AC__.signal });
   }
 
+  function isTrustedEvent(e) {
+    return Boolean(e && e.isTrusted === true);
+  }
+
+  function isDeleteArmed(confirmKey) {
+    const cur = window.__AG_THEME_CONFIRM_DELETE__;
+    return Boolean(cur && cur.key === confirmKey && cur.expiresAt > Date.now());
+  }
+
+  function armOrConfirmDelete(confirmKey) {
+    const now = Date.now();
+    const cur = window.__AG_THEME_CONFIRM_DELETE__;
+    if (cur && cur.key === confirmKey && cur.expiresAt > now) {
+      window.__AG_THEME_CONFIRM_DELETE__ = null;
+      return true;
+    }
+    window.__AG_THEME_CONFIRM_DELETE__ = { key: confirmKey, expiresAt: now + 4500 };
+    if (window.__AG_THEME_CONFIRM_TIMER__) {
+      clearTimeout(window.__AG_THEME_CONFIRM_TIMER__);
+    }
+    window.__AG_THEME_CONFIRM_TIMER__ = setTimeout(() => {
+      window.__AG_THEME_CONFIRM_TIMER__ = 0;
+      if (window.__AG_THEME_CONFIRM_DELETE__ && window.__AG_THEME_CONFIRM_DELETE__.key === confirmKey) {
+        window.__AG_THEME_CONFIRM_DELETE__ = null;
+        renderStudio();
+      }
+    }, 4600);
+    renderStudio();
+    return false;
+  }
+
   function makeSlider(labelText, min, max, value, unit, accent, mutedColor, onInput) {
     const valEl = h('span', {
       textContent: `${value}${unit}`,
@@ -370,6 +401,7 @@ function mountLiquidGlassStudio(ctx) {
       style: { width: '92px', cursor: 'pointer', accentColor: accent, height: '5px' },
       on: {
         input: (e) => {
+          if (!isTrustedEvent(e)) return;
           const v = parseInt(e.target.value, 10);
           valEl.textContent = `${v}${unit}`;
           onInput(v);
@@ -386,7 +418,12 @@ function mountLiquidGlassStudio(ctx) {
       type: 'checkbox',
       checked: Boolean(checked),
       style: { accentColor: accent, cursor: 'pointer' },
-      on: { change: (e) => onChange(Boolean(e.target.checked)) },
+      on: {
+        change: (e) => {
+          if (!isTrustedEvent(e)) return;
+          onChange(Boolean(e.target.checked));
+        },
+      },
     });
     return h('label', {
       style: { display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12.5px', color: labelColor, cursor: 'pointer' },
@@ -410,7 +447,12 @@ function mountLiquidGlassStudio(ctx) {
         whiteSpace: 'nowrap',
         ...(extraStyle || {}),
       },
-      on: { click: onClick },
+      on: {
+        click: (e) => {
+          if (!isTrustedEvent(e)) return;
+          if (typeof onClick === 'function') onClick(e);
+        },
+      },
     });
   }
 
@@ -421,6 +463,7 @@ function mountLiquidGlassStudio(ctx) {
       style: { display: 'none' },
       on: {
         change: (e) => {
+          if (!isTrustedEvent(e)) return;
           const file = e.target.files && e.target.files[0];
           e.target.value = '';
           if (file) onFile(file);
@@ -488,7 +531,8 @@ function mountLiquidGlassStudio(ctx) {
             cursor: 'pointer',
           },
           on: {
-            click: () => {
+            click: (e) => {
+              if (!isTrustedEvent(e)) return;
               try {
                 const parsed = JSON.parse(importText.value.trim());
                 if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -804,7 +848,8 @@ function mountLiquidGlassStudio(ctx) {
           boxShadow: pal.bevel,
         },
         on: {
-          click: () => {
+          click: (e) => {
+            if (!isTrustedEvent(e)) return;
             applyTheme({
               themeName: name,
               bubbleName: name,
@@ -892,7 +937,8 @@ function mountLiquidGlassStudio(ctx) {
           boxShadow: pal.bevel,
         },
         on: {
-          click: () => {
+          click: (e) => {
+            if (!isTrustedEvent(e)) return;
             applyTheme({ inputStyle: key });
             renderStudio();
           },
@@ -953,7 +999,8 @@ function mountLiquidGlassStudio(ctx) {
           boxShadow: pal.bevel,
         },
         on: {
-          click: () => {
+          click: (e) => {
+            if (!isTrustedEvent(e)) return;
             applyTheme({ bubbleName: name });
             renderStudio();
           },
@@ -1229,21 +1276,26 @@ function mountLiquidGlassStudio(ctx) {
       });
       previewEl.appendChild(typeBadge);
 
+      const mediaConfirmKey = `media:${item.fileName}`;
+      const mediaArmed = isDeleteArmed(mediaConfirmKey);
       const delBtn = h('button', {
         type: 'button',
-        textContent: 'Delete',
+        textContent: mediaArmed ? 'Confirm?' : 'Delete',
         style: {
           padding: '3px 8px',
           borderRadius: '7px',
-          background: 'rgba(239, 68, 68, 0.16)',
-          border: '1px solid rgba(239, 68, 68, 0.36)',
-          color: pal.dangerText,
+          background: mediaArmed ? 'rgba(220, 38, 38, 0.85)' : 'rgba(239, 68, 68, 0.16)',
+          border: '1px solid rgba(239, 68, 68, 0.45)',
+          color: mediaArmed ? '#ffffff' : pal.dangerText,
           fontSize: '11px',
+          fontWeight: mediaArmed ? '600' : '500',
           cursor: 'pointer',
         },
         on: {
           click: (e) => {
+            if (!isTrustedEvent(e)) return;
             e.stopPropagation();
+            if (!armOrConfirmDelete(mediaConfirmKey)) return;
             invokeDaemonAction({ action: 'deleteMedia', fileName: item.fileName }).then((res) => {
               if (res && res.ok) {
                 if (st.customMedia === item.fileName) applyTheme({ customMedia: '' }, { skipSave: true });
@@ -1272,7 +1324,8 @@ function mountLiquidGlassStudio(ctx) {
           boxShadow: pal.bevel,
         },
         on: {
-          click: () => {
+          click: (e) => {
+            if (!isTrustedEvent(e)) return;
             if (isVideoMode) {
               applyTheme({ wpMode: 'video', customVideo: item.fileName, videoPaused: false, wpEnabled: true });
             } else {
@@ -1363,7 +1416,8 @@ function mountLiquidGlassStudio(ctx) {
           boxShadow: pal.bevel,
         },
         on: {
-          click: () => {
+          click: (e) => {
+            if (!isTrustedEvent(e)) return;
             applyTheme({ bgAnimation: key, wpEnabled: true });
             renderStudio();
           },
@@ -1578,7 +1632,8 @@ function mountLiquidGlassStudio(ctx) {
               opacity: draft.busy ? '0.65' : '1',
             },
             on: {
-              click: () => {
+              click: (e) => {
+                if (!isTrustedEvent(e)) return;
                 if (draft.busy) return;
                 const cleanName = (draft.name || '').trim();
                 if (!cleanName) {
@@ -1666,23 +1721,29 @@ function mountLiquidGlassStudio(ctx) {
           },
         })
       ),
-      makeButton('Remove', pal, {
-        background: 'rgba(239, 68, 68, 0.14)',
-        border: '1px solid rgba(239, 68, 68, 0.35)',
-        color: pal.dangerText,
-        padding: '5px 10px',
-      }, () => {
-        invokeDaemonAction({ action: 'deleteShortcut', path: sc.path }).then((res) => {
-          if (res && res.ok) {
-            draft.isError = false;
-            draft.message = `Removed shortcut "${sc.name}".`;
-          } else {
-            draft.isError = true;
-            draft.message = (res && res.error) ? res.error : 'Failed removing shortcut.';
-          }
-          renderStudio();
+      (() => {
+        const scConfirmKey = `shortcut:${sc.path}`;
+        const scArmed = isDeleteArmed(scConfirmKey);
+        return makeButton(scArmed ? 'Confirm Remove?' : 'Remove', pal, {
+          background: scArmed ? 'rgba(220, 38, 38, 0.85)' : 'rgba(239, 68, 68, 0.14)',
+          border: '1px solid rgba(239, 68, 68, 0.42)',
+          color: scArmed ? '#ffffff' : pal.dangerText,
+          fontWeight: scArmed ? '600' : '500',
+          padding: '5px 10px',
+        }, () => {
+          if (!armOrConfirmDelete(scConfirmKey)) return;
+          invokeDaemonAction({ action: 'deleteShortcut', path: sc.path }).then((res) => {
+            if (res && res.ok) {
+              draft.isError = false;
+              draft.message = `Removed shortcut "${sc.name}".`;
+            } else {
+              draft.isError = true;
+              draft.message = (res && res.error) ? res.error : 'Failed removing shortcut.';
+            }
+            renderStudio();
+          });
         });
-      })
+      })()
     ));
 
     const listSection = h('div', null,
@@ -1784,7 +1845,8 @@ function mountLiquidGlassStudio(ctx) {
             cursor: 'pointer',
           },
           on: {
-            click: () => {
+            click: (e) => {
+              if (!isTrustedEvent(e)) return;
               window.__AG_THEME_STUDIO_TAB__ = t.id;
               renderStudio();
             },

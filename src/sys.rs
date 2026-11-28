@@ -119,6 +119,101 @@ pub fn replace_file_atomic(tmp: &Path, dst: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Exclusive OS-level interprocess file lock (`LockFileEx` on Windows / `flock` on Unix).
+/// Releases the lock deterministically when dropped.
+pub struct FileLockGuard {
+    file: fs::File,
+}
+
+impl Drop for FileLockGuard {
+    fn drop(&mut self) {
+        #[cfg(windows)]
+        {
+            use std::os::windows::io::AsRawHandle;
+            use windows_sys::Win32::Foundation::HANDLE;
+            use windows_sys::Win32::Storage::FileSystem::UnlockFileEx;
+            use windows_sys::Win32::System::IO::OVERLAPPED;
+
+            let handle = self.file.as_raw_handle() as HANDLE;
+            let mut overlapped: OVERLAPPED = unsafe { std::mem::zeroed() };
+            unsafe {
+                let _ = UnlockFileEx(handle, 0, u32::MAX, u32::MAX, &mut overlapped);
+            }
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::io::AsRawFd;
+            extern "C" {
+                fn flock(fd: i32, operation: i32) -> i32;
+            }
+            const LOCK_UN: i32 = 8;
+            unsafe {
+                let _ = flock(self.file.as_raw_fd(), LOCK_UN);
+            }
+        }
+    }
+}
+
+/// Acquires an exclusive OS-level lock on `lock_path`, blocking until available across processes.
+pub fn acquire_file_lock(lock_path: &Path) -> Result<FileLockGuard> {
+    if let Some(parent) = lock_path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)?;
+        }
+    }
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(lock_path)?;
+
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Foundation::HANDLE;
+        use windows_sys::Win32::Storage::FileSystem::{LockFileEx, LOCKFILE_EXCLUSIVE_LOCK};
+        use windows_sys::Win32::System::IO::OVERLAPPED;
+
+        let handle = file.as_raw_handle() as HANDLE;
+        let mut overlapped: OVERLAPPED = unsafe { std::mem::zeroed() };
+        let ok = unsafe {
+            LockFileEx(
+                handle,
+                LOCKFILE_EXCLUSIVE_LOCK,
+                0,
+                u32::MAX,
+                u32::MAX,
+                &mut overlapped,
+            )
+        };
+        if ok == 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::io::AsRawFd;
+        extern "C" {
+            fn flock(fd: i32, operation: i32) -> i32;
+        }
+        const LOCK_EX: i32 = 2;
+        loop {
+            let rc = unsafe { flock(file.as_raw_fd(), LOCK_EX) };
+            if rc == 0 {
+                break;
+            }
+            let err = std::io::Error::last_os_error();
+            if err.kind() != std::io::ErrorKind::Interrupted {
+                return Err(err.into());
+            }
+        }
+    }
+
+    Ok(FileLockGuard { file })
+}
+
 #[cfg(windows)]
 pub fn is_pid_alive(pid: u32) -> bool {
     if pid == 0 {
@@ -518,5 +613,33 @@ mod tests {
     fn refuse_to_terminate_non_ag_theme_process() {
         // Test binary executable name is `ag_theme-...` (cargo test harness), NOT `ag-theme-daemon.exe`
         assert!(!terminate_daemon_pid(0));
+    }
+
+    #[test]
+    fn interprocess_file_lock_serializes_access_and_releases_on_drop() {
+        use std::sync::{Arc, Mutex};
+        use std::thread;
+
+        let lock_path = std::env::temp_dir().join(format!(
+            "ag_fl_test_{}_{}.lock",
+            std::process::id(),
+            crate::config::next_temp_seq()
+        ));
+        let counter = Arc::new(Mutex::new(0u32));
+        let mut handles = Vec::new();
+        for _ in 0..4 {
+            let lp = lock_path.clone();
+            let c = Arc::clone(&counter);
+            handles.push(thread::spawn(move || {
+                let _guard = acquire_file_lock(&lp).expect("acquire OS file lock");
+                let mut v = c.lock().unwrap();
+                *v += 1;
+            }));
+        }
+        for h in handles {
+            h.join().unwrap();
+        }
+        assert_eq!(*counter.lock().unwrap(), 4);
+        let _ = fs::remove_file(&lock_path);
     }
 }

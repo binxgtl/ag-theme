@@ -9,6 +9,9 @@ theme_config.json
 install_manifest.json
 daemon.pid
 daemon.log
+.config.lock
+.manifest.lock
+.daemon.lock
 icons/
 themes/media/
 

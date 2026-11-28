@@ -8,13 +8,13 @@
 
 use crate::config::{next_temp_seq, read_config, save_config_merge};
 use crate::paths::AppPaths;
-use crate::sys::replace_file_atomic;
+use crate::sys::{acquire_file_lock, replace_file_atomic};
 use crate::Result;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 use serde_json::{json, Map, Value};
 use std::fs::{self, File};
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -107,14 +107,13 @@ pub fn detect_media_format(header: &[u8]) -> Option<MediaFormat> {
     None
 }
 
-/// Pure-Rust header parser extracting `(width, height)` for PNG, GIF, WebP, and JPEG.
-/// Used to reject truncated headers and decompression-bomb dimensions before accepting images.
-pub fn inspect_image_dimensions(path: &Path, fmt: MediaFormat) -> Option<(u32, u32)> {
-    let mut f = File::open(path).ok()?;
-    match fmt.mime {
+/// Unified pure-Rust header parser extracting `(width, height)` for PNG, GIF, WebP, and JPEG
+/// from any `Read + Seek` stream (shared by both file-based media import and inline data URIs).
+fn inspect_image_dimensions_reader<R: Read + Seek>(r: &mut R, mime: &str) -> Option<(u32, u32)> {
+    match mime {
         "image/png" => {
             let mut b = [0u8; 24];
-            f.read_exact(&mut b).ok()?;
+            r.read_exact(&mut b).ok()?;
             if &b[0..8] != b"\x89PNG\r\n\x1a\n" || &b[12..16] != b"IHDR" {
                 return None;
             }
@@ -124,7 +123,7 @@ pub fn inspect_image_dimensions(path: &Path, fmt: MediaFormat) -> Option<(u32, u
         }
         "image/gif" => {
             let mut b = [0u8; 10];
-            f.read_exact(&mut b).ok()?;
+            r.read_exact(&mut b).ok()?;
             if &b[0..6] != b"GIF87a" && &b[0..6] != b"GIF89a" {
                 return None;
             }
@@ -134,7 +133,7 @@ pub fn inspect_image_dimensions(path: &Path, fmt: MediaFormat) -> Option<(u32, u
         }
         "image/webp" => {
             let mut b = [0u8; 32];
-            let n = f.read(&mut b).ok()?;
+            let n = r.read(&mut b).ok()?;
             if n < 25 || &b[0..4] != b"RIFF" || &b[8..12] != b"WEBP" {
                 return None;
             }
@@ -158,12 +157,25 @@ pub fn inspect_image_dimensions(path: &Path, fmt: MediaFormat) -> Option<(u32, u
                 _ => None,
             }
         }
-        "image/jpeg" => inspect_jpeg_dimensions(&mut f),
+        "image/jpeg" => inspect_jpeg_dimensions(r),
         _ => None,
     }
 }
 
-fn inspect_jpeg_dimensions(f: &mut File) -> Option<(u32, u32)> {
+/// Pure-Rust in-memory image dimension parser (shared with `config::validate_image_data_uri`).
+pub fn inspect_image_dimensions_bytes(bytes: &[u8], mime: &str) -> Option<(u32, u32)> {
+    let mut cursor = Cursor::new(bytes);
+    inspect_image_dimensions_reader(&mut cursor, mime)
+}
+
+/// Pure-Rust header parser extracting `(width, height)` for PNG, GIF, WebP, and JPEG on disk.
+/// Used to reject truncated headers and decompression-bomb dimensions before accepting images.
+pub fn inspect_image_dimensions(path: &Path, fmt: MediaFormat) -> Option<(u32, u32)> {
+    let mut f = File::open(path).ok()?;
+    inspect_image_dimensions_reader(&mut f, fmt.mime)
+}
+
+fn inspect_jpeg_dimensions<R: Read + Seek>(f: &mut R) -> Option<(u32, u32)> {
     let mut soi = [0u8; 2];
     f.read_exact(&mut soi).ok()?;
     if soi != [0xFF, 0xD8] {
@@ -446,6 +458,15 @@ pub fn import_media_file(
     let hash_hex = format!("{hash:016x}");
     let prefix = format!("{hash_hex}_");
 
+    // Serialize deduplication, library quota check, and atomic commit across CLI & daemon processes.
+    let _media_lock = match acquire_file_lock(&paths.media_dir.join(".media.lock")) {
+        Ok(g) => g,
+        Err(e) => {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(e);
+        }
+    };
+
     // Deduplicate: reuse existing file only after confirming hash prefix, length, AND exact bytes.
     if let Ok(entries) = fs::read_dir(&paths.media_dir) {
         for entry in entries.flatten() {
@@ -567,10 +588,17 @@ pub fn list_media(paths: &AppPaths) -> Value {
 }
 
 pub fn delete_media(paths: &AppPaths, file_name: &str) -> Result<bool> {
-    let Some(resolved) = resolve_safe_media_path(&paths.media_dir, file_name) else {
-        return Ok(false);
-    };
-    fs::remove_file(&resolved)?;
+    {
+        let _media_lock = if paths.media_dir.is_dir() {
+            Some(acquire_file_lock(&paths.media_dir.join(".media.lock"))?)
+        } else {
+            None
+        };
+        let Some(resolved) = resolve_safe_media_path(&paths.media_dir, file_name) else {
+            return Ok(false);
+        };
+        fs::remove_file(&resolved)?;
+    }
 
     // Clean stale references in theme_config.json if deleted media was active.
     let cfg = read_config(&paths.config_json);

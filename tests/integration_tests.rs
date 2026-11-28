@@ -1,7 +1,8 @@
 use ag_theme::builder::{build_payload, BuildOptions};
 use ag_theme::cdp::{evaluate_once, fetch_targets, filter_antigravity_pages, CdpTarget};
 use ag_theme::config::{
-    read_config, sanitize_config_map, save_config_merge, validate_image_data_uri, MAX_AVATAR_BYTES,
+    read_config, read_config_with_rev, sanitize_config_map, save_config_merge,
+    save_config_patch_locked, validate_image_data_uri, MAX_AVATAR_BYTES, MAX_WALLPAPER_BYTES,
 };
 use ag_theme::ico::{encode_png_to_ico, is_valid_ico, write_png_icon_file};
 use ag_theme::installer::{delete_custom_shortcut, sanitize_shortcut_name};
@@ -134,6 +135,9 @@ fn build_emits_zero_innerhtml_zero_has_zero_live_blur_payload() {
     assert!(compiled.contains("aria-modal"));
     assert!(compiled.contains("ag-theme-cleanup"));
     assert!(compiled.contains("hashString64"));
+    assert!(compiled.contains("isTrusted"));
+    assert!(compiled.contains("baseRev"));
+    assert!(compiled.contains("Confirm Remove?"));
     assert!(
         !compiled.contains(".innerHTML"),
         "Payload must contain zero .innerHTML assignments"
@@ -206,14 +210,22 @@ fn config_rejects_xss_svg_and_persists_valid_media_fields_atomically() {
     let tmp = TempDirGuard::new("ag_theme_cfg");
     let cfg_path = tmp.path().join("theme_config.json");
 
-    let mut webp = Vec::new();
-    webp.extend_from_slice(b"RIFF");
-    webp.extend_from_slice(&[12, 0, 0, 0]);
-    webp.extend_from_slice(b"WEBP");
-    webp.extend_from_slice(b"VP8 \x00\x00\x00\x00");
+    let mut webp = Vec::from(&b"RIFF\x20\x00\x00\x00WEBPVP8X\x0a\x00\x00\x00\x00\x00\x00\x00"[..]);
+    let w_m1: u32 = 128 - 1;
+    let h_m1: u32 = 128 - 1;
+    webp.extend_from_slice(&w_m1.to_le_bytes()[0..3]);
+    webp.extend_from_slice(&h_m1.to_le_bytes()[0..3]);
     let valid_webp_uri = format!("data:image/webp;base64,{}", BASE64.encode(&webp));
 
     assert!(validate_image_data_uri(&valid_webp_uri, MAX_AVATAR_BYTES).is_some());
+
+    // Inline decompression bomb PNG (16000x16000) must be rejected by validate_image_data_uri
+    let inline_bomb = format!(
+        "data:image/png;base64,{}",
+        BASE64.encode(synthetic_png(16000, 16000))
+    );
+    assert!(validate_image_data_uri(&inline_bomb, MAX_WALLPAPER_BYTES).is_none());
+    assert!(validate_image_data_uri(&inline_bomb, MAX_AVATAR_BYTES).is_none());
 
     let mut incoming = Map::new();
     incoming.insert("themeName".into(), json!("Glacial Daylight"));
@@ -259,6 +271,26 @@ fn config_rejects_xss_svg_and_persists_valid_media_fields_atomically() {
 
     let reloaded = read_config(&cfg_path);
     assert_eq!(reloaded, sanitize_config_map(&saved));
+
+    // Verify multi-window delta merge + persisted _rev across independent patches (R01/R04/R05)
+    let mut win_a = Map::new();
+    win_a.insert("themeName".into(), json!("Sakura Frosted"));
+    let res_a = save_config_patch_locked(&cfg_path, &win_a).expect("window A patch");
+    assert_eq!(res_a.prev_rev, 1);
+    assert_eq!(res_a.new_rev, 2);
+
+    let mut win_b = Map::new();
+    win_b.insert("glassBlur".into(), json!(16));
+    let res_b = save_config_patch_locked(&cfg_path, &win_b).expect("window B patch");
+    assert_eq!(res_b.prev_rev, 2);
+    assert_eq!(res_b.new_rev, 3);
+    assert_eq!(res_b.merged.get("themeName"), Some(&json!("Sakura Frosted")));
+    assert_eq!(res_b.merged.get("glassBlur"), Some(&json!(16)));
+
+    let (disk_cfg, disk_rev) = read_config_with_rev(&cfg_path);
+    assert_eq!(disk_rev, 3);
+    assert_eq!(disk_cfg.get("themeName"), Some(&json!("Sakura Frosted")));
+    assert_eq!(disk_cfg.get("glassBlur"), Some(&json!(16)));
 }
 
 #[test]

@@ -1,23 +1,31 @@
-//! Security-hardened single-writer config persistence, image magic-byte validation, and bounded logging.
+//! Security-hardened single-writer config persistence, unified image dimension validation,
+//! OS-level interprocess file locking, persisted monotonic revisions, and bounded logging.
 //! - Every persisted config field passes an explicit allowlist, range clamp, and signature check.
-//! - Serializes read-merge-write transactions via a global mutex with monotonic revision numbers.
+//! - Validates inline raster data URIs with BOTH binary magic bytes AND pure-Rust pixel dimension checks.
+//! - Serializes read-merge-write transactions across threads AND processes (`LockFileEx` / `flock`),
+//!   persisting monotonic `_rev` inside `theme_config.json` (never writable by untrusted input).
 //! - Uses unique temp filenames + OS atomic replace (`MoveFileExW` on Windows) without ever deleting the target first.
 
-use crate::media_store::is_safe_media_filename;
-use crate::sys::replace_file_atomic;
+use crate::media_store::{
+    inspect_image_dimensions_bytes, is_safe_media_filename, MAX_IMAGE_DIM, MAX_IMAGE_PIXELS,
+};
+use crate::sys::{acquire_file_lock, replace_file_atomic};
 use crate::{utc_timestamp, Result};
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 use serde_json::{Map, Value};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 pub const MAX_WALLPAPER_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_AVATAR_BYTES: usize = 256 * 1024;
+pub const MAX_AVATAR_DIM: u32 = 2048;
+pub const MAX_AVATAR_PIXELS: u64 = 4_194_304; // 4 MP avatar ceiling
 const MAX_LOG_BYTES: u64 = 256 * 1024;
+const REV_KEY: &str = "_rev";
 const VALID_INPUT_STYLES: &[&str] = &["liquid", "prism", "crystal", "minimal"];
 const VALID_WP_MODES: &[&str] = &["image", "video"];
 const VALID_BG_ANIMATIONS: &[&str] = &["none", "aurora", "breathe", "particles", "ripples"];
@@ -25,14 +33,23 @@ const VALID_BG_ANIMATIONS: &[&str] = &["none", "aurora", "breathe", "particles",
 static CONFIG_LOCK: Mutex<()> = Mutex::new(());
 static LOG_LOCK: Mutex<()> = Mutex::new(());
 static TMP_SEQ: AtomicU64 = AtomicU64::new(1);
-static CONFIG_REV: AtomicU64 = AtomicU64::new(1);
+
+#[derive(Debug, Clone)]
+pub struct ConfigMergeResult {
+    pub merged: Map<String, Value>,
+    pub prev_rev: u64,
+    pub new_rev: u64,
+}
 
 pub fn next_temp_seq() -> u64 {
     TMP_SEQ.fetch_add(1, Ordering::Relaxed)
 }
 
-pub fn current_config_revision() -> u64 {
-    CONFIG_REV.load(Ordering::SeqCst)
+fn config_lock_path(config_path: &Path) -> PathBuf {
+    match config_path.parent() {
+        Some(p) if !p.as_os_str().is_empty() => p.join(".config.lock"),
+        _ => PathBuf::from(".config.lock"),
+    }
 }
 
 /// Detects allowed raster image format strictly from binary magic bytes (never trusts extensions).
@@ -51,18 +68,20 @@ pub fn detect_raster_mime(bytes: &[u8]) -> Option<&'static str> {
 }
 
 /// Validates and canonicalizes a base64 raster data URI (`image/webp`, `image/png`, `image/jpeg`).
-/// Rejects `image/svg+xml`, external `http(s):` URLs, `javascript:`, mismatched magic bytes, or oversized data.
+/// Enforces magic bytes, byte ceiling, AND unified pure-Rust pixel dimension ceilings
+/// (`<= 8192x8192` / `32 MP` for wallpapers; `<= 2048x2048` / `4 MP` for avatars).
 pub fn validate_image_data_uri(raw: &str, max_decoded_bytes: usize) -> Option<String> {
     let trimmed = raw.trim();
-    let (declared_mime, b64_part) = if let Some(rest) = trimmed.strip_prefix("data:image/webp;base64,") {
-        ("image/webp", rest)
-    } else if let Some(rest) = trimmed.strip_prefix("data:image/png;base64,") {
-        ("image/png", rest)
-    } else if let Some(rest) = trimmed.strip_prefix("data:image/jpeg;base64,") {
-        ("image/jpeg", rest)
-    } else {
-        return None;
-    };
+    let (declared_mime, b64_part) =
+        if let Some(rest) = trimmed.strip_prefix("data:image/webp;base64,") {
+            ("image/webp", rest)
+        } else if let Some(rest) = trimmed.strip_prefix("data:image/png;base64,") {
+            ("image/png", rest)
+        } else if let Some(rest) = trimmed.strip_prefix("data:image/jpeg;base64,") {
+            ("image/jpeg", rest)
+        } else {
+            return None;
+        };
 
     if b64_part.is_empty() {
         return None;
@@ -87,6 +106,17 @@ pub fn validate_image_data_uri(raw: &str, max_decoded_bytes: usize) -> Option<St
 
     let detected_mime = detect_raster_mime(&decoded)?;
     if detected_mime != declared_mime {
+        return None;
+    }
+
+    let (w, h) = inspect_image_dimensions_bytes(&decoded, detected_mime)?;
+    let (max_dim, max_pixels) = if max_decoded_bytes <= MAX_AVATAR_BYTES {
+        (MAX_AVATAR_DIM, MAX_AVATAR_PIXELS)
+    } else {
+        (MAX_IMAGE_DIM, MAX_IMAGE_PIXELS)
+    };
+    let pixels = u64::from(w).saturating_mul(u64::from(h));
+    if w > max_dim || h > max_dim || pixels > max_pixels {
         return None;
     }
 
@@ -119,6 +149,7 @@ fn clamp_i64(val: &Value, min: i64, max: i64) -> Option<Value> {
 }
 
 /// Filters and normalizes an untrusted config object using a strict key/type/range allowlist.
+/// Internal metadata keys like `_rev` are explicitly excluded so clients can never forge revisions.
 pub fn sanitize_config_map(incoming: &Map<String, Value>) -> Map<String, Value> {
     let mut clean = Map::new();
 
@@ -202,7 +233,8 @@ pub fn sanitize_config_map(incoming: &Map<String, Value>) -> Map<String, Value> 
                     let t = s.trim();
                     if t.is_empty() {
                         clean.insert(key.clone(), Value::String(String::new()));
-                    } else if let Some(valid_uri) = validate_image_data_uri(t, MAX_WALLPAPER_BYTES) {
+                    } else if let Some(valid_uri) = validate_image_data_uri(t, MAX_WALLPAPER_BYTES)
+                    {
                         clean.insert(key.clone(), Value::String(valid_uri));
                     }
                 }
@@ -232,41 +264,70 @@ pub fn sanitize_config_map(incoming: &Map<String, Value>) -> Map<String, Value> 
     clean
 }
 
-fn read_config_unlocked(path: &Path) -> Map<String, Value> {
+fn read_config_with_rev_unlocked(path: &Path) -> (Map<String, Value>, u64) {
     let Ok(raw) = fs::read_to_string(path) else {
-        return Map::new();
+        return (Map::new(), 0);
     };
     match serde_json::from_str::<Value>(&raw) {
-        Ok(Value::Object(map)) => sanitize_config_map(&map),
-        _ => Map::new(),
+        Ok(Value::Object(map)) => {
+            let rev = map.get(REV_KEY).and_then(Value::as_u64).unwrap_or(0);
+            (sanitize_config_map(&map), rev)
+        }
+        _ => (Map::new(), 0),
     }
 }
 
-pub fn read_config(path: &Path) -> Map<String, Value> {
+/// Reads the sanitized config map AND its persisted monotonic revision under both in-process
+/// and OS interprocess locks.
+pub fn read_config_with_rev(path: &Path) -> (Map<String, Value>, u64) {
     let _guard = CONFIG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    read_config_unlocked(path)
+    let _file_lock = acquire_file_lock(&config_lock_path(path)).ok();
+    read_config_with_rev_unlocked(path)
 }
 
-/// Serialized read-merge-write transaction returning `(merged_config, monotonic_revision)`.
+pub fn read_config(path: &Path) -> Map<String, Value> {
+    read_config_with_rev(path).0
+}
+
+/// Serialized cross-process read-merge-write transaction returning merged state + `(prev_rev, new_rev)`.
+/// Only keys present in `patch` are updated, preventing stale full-state overwrites across windows.
+pub fn save_config_patch_locked(
+    path: &Path,
+    patch: &Map<String, Value>,
+) -> Result<ConfigMergeResult> {
+    let _guard = CONFIG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _file_lock = acquire_file_lock(&config_lock_path(path))?;
+
+    let (mut merged, prev_rev) = read_config_with_rev_unlocked(path);
+    let sanitized = sanitize_config_map(patch);
+    for (k, v) in sanitized {
+        merged.insert(k, v);
+    }
+    let new_rev = prev_rev.saturating_add(1);
+
+    let mut disk_obj = merged.clone();
+    disk_obj.insert(REV_KEY.into(), Value::from(new_rev));
+    let json = serde_json::to_string_pretty(&Value::Object(disk_obj))?;
+    atomic_write(path, json.as_bytes())?;
+
+    Ok(ConfigMergeResult {
+        merged,
+        prev_rev,
+        new_rev,
+    })
+}
+
 pub fn save_config_merge_rev(
     path: &Path,
     incoming: &Map<String, Value>,
 ) -> Result<(Map<String, Value>, u64)> {
-    let _guard = CONFIG_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let mut merged = read_config_unlocked(path);
-    let sanitized = sanitize_config_map(incoming);
-    for (k, v) in sanitized {
-        merged.insert(k, v);
-    }
-    let json = serde_json::to_string_pretty(&Value::Object(merged.clone()))?;
-    atomic_write(path, json.as_bytes())?;
-    let rev = CONFIG_REV.fetch_add(1, Ordering::SeqCst) + 1;
-    Ok((merged, rev))
+    let res = save_config_patch_locked(path, incoming)?;
+    Ok((res.merged, res.new_rev))
 }
 
 pub fn save_config_merge(path: &Path, incoming: &Map<String, Value>) -> Result<Map<String, Value>> {
-    let (merged, _rev) = save_config_merge_rev(path, incoming)?;
-    Ok(merged)
+    let res = save_config_patch_locked(path, incoming)?;
+    Ok(res.merged)
 }
 
 /// Writes `bytes` to a unique temporary file (`<path>.<pid>.<seq>.tmp`) and atomically replaces `path`.
@@ -279,7 +340,7 @@ pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
     }
     let mut tmp = path.as_os_str().to_os_string();
     tmp.push(format!(".{}.{}.tmp", std::process::id(), next_temp_seq()));
-    let tmp_path = std::path::PathBuf::from(tmp);
+    let tmp_path = PathBuf::from(tmp);
 
     {
         let mut f = fs::File::create(&tmp_path)?;
@@ -317,8 +378,18 @@ mod tests {
     use std::sync::Arc;
     use std::thread;
 
+    fn synthetic_png(w: u32, h: u32) -> Vec<u8> {
+        let mut out = Vec::from(&b"\x89PNG\r\n\x1a\n"[..]);
+        out.extend_from_slice(&13u32.to_be_bytes());
+        out.extend_from_slice(b"IHDR");
+        out.extend_from_slice(&w.to_be_bytes());
+        out.extend_from_slice(&h.to_be_bytes());
+        out.extend_from_slice(&[8, 6, 0, 0, 0, 0, 0, 0, 0]);
+        out
+    }
+
     #[test]
-    fn rejects_svg_xss_external_urls_and_mismatched_magic_bytes() {
+    fn rejects_svg_xss_external_urls_and_inline_decompression_bombs() {
         let fake_png = format!(
             "data:image/png;base64,{}",
             BASE64.encode(b"<svg onload=alert(1)></svg>")
@@ -331,9 +402,33 @@ mod tests {
         );
         assert!(validate_image_data_uri(&real_svg, MAX_AVATAR_BYTES).is_none());
 
-        let mut png_bytes = Vec::from(&b"\x89PNG\r\n\x1a\n"[..]);
-        png_bytes.extend_from_slice(&[0u8; 16]);
-        let valid_png = format!("data:image/png;base64,{}", BASE64.encode(&png_bytes));
+        // Truncated PNG header without IHDR must be rejected
+        let mut trunc_png = Vec::from(&b"\x89PNG\r\n\x1a\n"[..]);
+        trunc_png.extend_from_slice(&[0u8; 16]);
+        let trunc_uri = format!("data:image/png;base64,{}", BASE64.encode(&trunc_png));
+        assert!(validate_image_data_uri(&trunc_uri, MAX_AVATAR_BYTES).is_none());
+
+        // Decompression-bomb inline PNG (16000x16000) must be rejected for BOTH avatar & wallpaper
+        let bomb_uri = format!(
+            "data:image/png;base64,{}",
+            BASE64.encode(synthetic_png(16000, 16000))
+        );
+        assert!(validate_image_data_uri(&bomb_uri, MAX_WALLPAPER_BYTES).is_none());
+        assert!(validate_image_data_uri(&bomb_uri, MAX_AVATAR_BYTES).is_none());
+
+        // 4096x2160 wallpaper passes wallpaper ceiling but fails 2048px avatar ceiling
+        let wp_uri = format!(
+            "data:image/png;base64,{}",
+            BASE64.encode(synthetic_png(4096, 2160))
+        );
+        assert!(validate_image_data_uri(&wp_uri, MAX_WALLPAPER_BYTES).is_some());
+        assert!(validate_image_data_uri(&wp_uri, MAX_AVATAR_BYTES).is_none());
+
+        // Valid 128x128 avatar PNG passes
+        let valid_png = format!(
+            "data:image/png;base64,{}",
+            BASE64.encode(synthetic_png(128, 128))
+        );
         assert_eq!(
             validate_image_data_uri(&valid_png, MAX_AVATAR_BYTES),
             Some(valid_png)
@@ -341,7 +436,7 @@ mod tests {
     }
 
     #[test]
-    fn sanitizes_untrusted_config_fields_including_video_and_animation() {
+    fn sanitizes_untrusted_config_fields_and_strips_forged_rev() {
         let mut raw = Map::new();
         raw.insert("themeName".into(), json!("Tahoe Midnight"));
         raw.insert("wpMode".into(), json!("video"));
@@ -349,6 +444,7 @@ mod tests {
         raw.insert("animSpeed".into(), json!(500));
         raw.insert("customVideo".into(), json!("0123456789abcdef_live.mp4"));
         raw.insert("customMedia".into(), json!("../../etc/passwd"));
+        raw.insert("_rev".into(), json!(999999));
         raw.insert("unknownInjection".into(), json!("bad"));
 
         let clean = sanitize_config_map(&raw);
@@ -360,11 +456,12 @@ mod tests {
             Some(&json!("0123456789abcdef_live.mp4"))
         );
         assert!(!clean.contains_key("customMedia"));
+        assert!(!clean.contains_key("_rev"));
         assert!(!clean.contains_key("unknownInjection"));
     }
 
     #[test]
-    fn concurrent_multi_window_saves_preserve_all_updates() {
+    fn concurrent_multi_window_delta_saves_preserve_all_updates_and_persist_monotonic_rev() {
         let dir = std::env::temp_dir().join(format!(
             "ag_cfg_race_{}_{}",
             std::process::id(),
@@ -391,14 +488,15 @@ mod tests {
             handles.push(thread::spawn(move || {
                 let mut m = Map::new();
                 m.insert(key, v);
-                save_config_merge_rev(&p, &m).expect("concurrent save");
+                save_config_patch_locked(&p, &m).expect("concurrent delta save");
             }));
         }
         for h in handles {
             h.join().unwrap();
         }
 
-        let final_cfg = read_config(&cfg_path);
+        let (final_cfg, persisted_rev) = read_config_with_rev(&cfg_path);
+        assert_eq!(persisted_rev, 8, "persisted _rev must equal exact write count");
         for (k, v) in patches {
             assert_eq!(final_cfg.get(k), Some(&v), "lost concurrent update for {k}");
         }

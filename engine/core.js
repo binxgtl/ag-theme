@@ -571,15 +571,26 @@
     }
   }
 
-  function persistThemeConfig(st, debounce = false) {
+  function persistThemePatch(patch, debounce = false) {
+    if (!patch || typeof patch !== 'object' || Object.keys(patch).length === 0) return;
+    window.__AG_THEME_PENDING_PATCH__ = Object.assign(
+      window.__AG_THEME_PENDING_PATCH__ || {},
+      patch
+    );
     if (window.__AG_THEME_SAVE_TIMER__) {
       clearTimeout(window.__AG_THEME_SAVE_TIMER__);
       window.__AG_THEME_SAVE_TIMER__ = 0;
     }
     const flush = () => {
+      const pending = window.__AG_THEME_PENDING_PATCH__;
+      window.__AG_THEME_PENDING_PATCH__ = null;
+      if (!pending || Object.keys(pending).length === 0) return;
       if (typeof window.agThemeSaveConfig === 'function') {
         try {
-          window.agThemeSaveConfig(JSON.stringify(st));
+          const baseRev = typeof window.__AG_THEME_LAST_REV__ === 'number'
+            ? window.__AG_THEME_LAST_REV__
+            : 0;
+          window.agThemeSaveConfig(JSON.stringify({ baseRev, patch: pending }));
         } catch (e) {}
       }
     };
@@ -1221,13 +1232,23 @@
 
   // ==================== APPLY LIQUID GLASS THEME ====================
   function applyTheme(overrides = {}, opts = {}) {
-    if (opts && typeof opts.rev === 'number') {
+    if (opts && typeof opts.epoch === 'string' && opts.epoch && opts.epoch !== window.__AG_THEME_EPOCH__) {
+      window.__AG_THEME_EPOCH__ = opts.epoch;
+      window.__AG_THEME_LAST_REV__ = typeof opts.rev === 'number' ? opts.rev : 0;
+    } else if (opts && typeof opts.rev === 'number') {
       const prevRev = typeof window.__AG_THEME_LAST_REV__ === 'number' ? window.__AG_THEME_LAST_REV__ : 0;
       if (opts.rev < prevRev) return;
       window.__AG_THEME_LAST_REV__ = opts.rev;
     }
     const cleanOverrides = sanitizeConfigPatch(overrides);
-    const st = { ...getState(), ...cleanOverrides };
+    const pendingLocal = (
+      opts && opts.skipSave &&
+      window.__AG_THEME_PENDING_PATCH__ &&
+      typeof window.__AG_THEME_PENDING_PATCH__ === 'object'
+    ) ? window.__AG_THEME_PENDING_PATCH__ : null;
+    const st = pendingLocal
+      ? { ...getState(), ...cleanOverrides, ...pendingLocal }
+      : { ...getState(), ...cleanOverrides };
 
     try {
       localStorage.setItem(STORAGE.theme, st.themeName);
@@ -1263,8 +1284,8 @@
     } catch (e) {}
     window.__AG_THEME_STATE_CACHE__ = st;
 
-    if (!opts.skipSave) {
-      persistThemeConfig(st, Boolean(opts.debounceSave));
+    if (!opts.skipSave && Object.keys(cleanOverrides).length > 0) {
+      persistThemePatch(cleanOverrides, Boolean(opts.debounceSave));
     }
 
     const mainTheme = THEMES[st.themeName] || THEMES[DEFAULT_THEME_KEY] || {};
@@ -2235,6 +2256,7 @@
       style: { textAlign: 'left' },
       on: {
         click: (e) => {
+          if (!e || !e.isTrusted) return;
           e.preventDefault();
           openStudioModal();
         },
@@ -2276,7 +2298,10 @@
         gap: '6px',
       },
       on: {
-        click: () => openStudioModal(),
+        click: (e) => {
+          if (!e || !e.isTrusted) return;
+          openStudioModal();
+        },
       },
     }, createDropletIcon(15), h('span', { textContent: 'Open Liquid Glass Studio' }));
 
@@ -2554,6 +2579,7 @@
     window.__AG_THEME_USE_BAKED_GLASS__ = false;
     window.__AG_THEME_MEDIA_PARAMS__ = null;
     window.__AG_THEME_ON_CATALOG_UPDATE__ = null;
+    window.__AG_THEME_PENDING_PATCH__ = null;
 
     for (const id of [
       'ag-theme-active',
@@ -2623,6 +2649,14 @@
   window.__AG_THEME_REMOVE__ = removeCustomTheme;
   window.__AG_THEME_OPEN_STUDIO__ = openStudioModal;
   window.__ANTIGRAVITY_REMOVE_CUSTOM_THEME__ = removeCustomTheme;
+  window.__AG_THEME_ON_SAVE_ACK__ = (epoch, rev) => {
+    if (typeof epoch === 'string' && epoch && epoch !== window.__AG_THEME_EPOCH__) {
+      window.__AG_THEME_EPOCH__ = epoch;
+      window.__AG_THEME_LAST_REV__ = typeof rev === 'number' ? rev : 0;
+    } else if (typeof rev === 'number' && rev > (window.__AG_THEME_LAST_REV__ || 0)) {
+      window.__AG_THEME_LAST_REV__ = rev;
+    }
+  };
 
   function boot() {
     clearTitleBarTimers();

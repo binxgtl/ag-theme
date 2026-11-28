@@ -12,7 +12,8 @@ use crate::config::atomic_write;
 use crate::ico::{prepare_icon_from_file, write_png_icon_file};
 use crate::paths::{read_port_info, resolve_daemon_exe, resolve_port_file, AppPaths};
 use crate::sys::{
-    is_ag_theme_process, process_memory_stats, spawn_detached, terminate_daemon_pid,
+    acquire_file_lock, is_ag_theme_process, process_memory_stats, spawn_detached,
+    terminate_daemon_pid,
 };
 use crate::Result;
 use serde::{Deserialize, Serialize};
@@ -234,8 +235,13 @@ fn write_manifest_unlocked(paths: &AppPaths, manifest: &InstallManifest) -> Resu
     atomic_write(&paths.manifest_json, json.as_bytes())
 }
 
+fn manifest_lock_path(paths: &AppPaths) -> PathBuf {
+    paths.root.join(".manifest.lock")
+}
+
 pub fn read_manifest(paths: &AppPaths) -> InstallManifest {
     let _guard = MANIFEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _file_lock = acquire_file_lock(&manifest_lock_path(paths)).ok();
     read_manifest_unlocked(paths)
 }
 
@@ -427,6 +433,7 @@ pub fn list_custom_shortcuts(paths: &AppPaths) -> Value {
 /// Fails transactionally without dropping the manifest entry if filesystem deletion fails.
 pub fn delete_custom_shortcut(paths: &AppPaths, target_path: &str) -> Result<bool> {
     let _guard = MANIFEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _file_lock = acquire_file_lock(&manifest_lock_path(paths))?;
     let mut manifest = read_manifest_unlocked(paths);
     let Some(pos) = manifest
         .shortcuts
@@ -484,6 +491,7 @@ pub fn create_custom_shortcut(
     };
 
     let _guard = MANIFEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _file_lock = acquire_file_lock(&manifest_lock_path(paths))?;
     let mut manifest = read_manifest_unlocked(paths);
 
     // Prepare custom .ico if user provided PNG bytes (from Studio canvas) or a local image/ico file.
@@ -824,6 +832,39 @@ fn create_linux_custom_desktop_entry(
     }])
 }
 
+fn rollback_install(
+    paths: &AppPaths,
+    had_manifest: bool,
+    prev_manifest: &InstallManifest,
+    attempted_manifest: &InstallManifest,
+    new_shortcuts: &[String],
+    new_icons: &[String],
+) {
+    remove_autostart(attempted_manifest);
+    let _ = stop_daemon(paths);
+
+    for sc in new_shortcuts {
+        let p = PathBuf::from(sc);
+        if p.exists() && is_managed_shortcut_path(&p) {
+            let _ = fs::remove_file(&p);
+        }
+    }
+    for ic in new_icons {
+        let ip = PathBuf::from(ic);
+        if ip.is_file() && is_path_inside_dir(&ip, &paths.icons_dir) {
+            let _ = fs::remove_file(&ip);
+        }
+    }
+
+    let _guard = MANIFEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _file_lock = acquire_file_lock(&manifest_lock_path(paths)).ok();
+    if had_manifest {
+        let _ = write_manifest_unlocked(paths, prev_manifest);
+    } else if paths.manifest_json.is_file() {
+        let _ = fs::remove_file(&paths.manifest_json);
+    }
+}
+
 pub fn install(paths: &AppPaths, opts: &InstallOptions) -> Result<()> {
     if !paths.payload_js.is_file() {
         println!("[install] Building dist/theme_payload.js...");
@@ -841,26 +882,68 @@ pub fn install(paths: &AppPaths, opts: &InstallOptions) -> Result<()> {
         );
     }
 
+    let had_manifest = paths.manifest_json.is_file();
+    let prev_manifest = read_manifest(paths);
+    let prev_shortcuts: std::collections::HashSet<String> = prev_manifest
+        .shortcuts
+        .iter()
+        .map(|s| s.path.to_lowercase())
+        .chain(prev_manifest.created_shortcuts.iter().map(|s| s.to_lowercase()))
+        .collect();
+    let prev_icons: std::collections::HashSet<String> = prev_manifest
+        .shortcuts
+        .iter()
+        .filter_map(|s| s.icon_path.as_ref().map(|p| p.to_lowercase()))
+        .collect();
+
     if let Some(old_pid) = stop_daemon(paths)? {
         println!("[install] Stopped previous daemon (PID {old_pid}).");
     }
 
-    let (mut manifest, _) = create_custom_shortcut(paths, &opts.shortcut)?;
+    let (mut manifest, created_entries) = create_custom_shortcut(paths, &opts.shortcut)?;
+    let newly_created_shortcuts: Vec<String> = created_entries
+        .iter()
+        .filter(|e| !prev_shortcuts.contains(&e.path.to_lowercase()))
+        .map(|e| e.path.clone())
+        .collect();
+    let newly_created_icons: Vec<String> = created_entries
+        .iter()
+        .filter_map(|e| e.icon_path.as_ref())
+        .filter(|ic| !prev_icons.contains(&ic.to_lowercase()))
+        .cloned()
+        .collect();
 
-    #[cfg(windows)]
-    {
-        install_windows_service(paths, &mut manifest, opts.no_startup, opts.watch_themes)?;
-    }
-    #[cfg(target_os = "macos")]
-    {
-        install_macos_service(paths, &mut manifest, opts.no_startup, opts.watch_themes)?;
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        install_linux_service(paths, &mut manifest, opts.no_startup, opts.watch_themes)?;
+    let service_result: Result<()> = (|| {
+        #[cfg(windows)]
+        {
+            install_windows_service(paths, &mut manifest, opts.no_startup, opts.watch_themes)?;
+        }
+        #[cfg(target_os = "macos")]
+        {
+            install_macos_service(paths, &mut manifest, opts.no_startup, opts.watch_themes)?;
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            install_linux_service(paths, &mut manifest, opts.no_startup, opts.watch_themes)?;
+        }
+        Ok(())
+    })();
+
+    if let Err(err) = service_result {
+        eprintln!("[install] Service/daemon step failed ({err}); rolling back newly created artifacts...");
+        rollback_install(
+            paths,
+            had_manifest,
+            &prev_manifest,
+            &manifest,
+            &newly_created_shortcuts,
+            &newly_created_icons,
+        );
+        return Err(err);
     }
 
     let _guard = MANIFEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _file_lock = acquire_file_lock(&manifest_lock_path(paths))?;
     write_manifest_unlocked(paths, &manifest)?;
     Ok(())
 }
@@ -1144,6 +1227,7 @@ fn install_linux_service(
 
 pub fn uninstall(paths: &AppPaths) -> Result<()> {
     let _guard = MANIFEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _file_lock = acquire_file_lock(&manifest_lock_path(paths))?;
     let mut manifest = read_manifest_unlocked(paths);
     let mut failed_removals: Vec<String> = Vec::new();
     let mut remaining_shortcuts: Vec<ShortcutEntry> = Vec::new();
@@ -1244,18 +1328,25 @@ fn remove_autostart(manifest: &InstallManifest) {
     {
         use std::process::Command;
         let task = manifest.task_name.as_deref().unwrap_or(WIN_TASK_NAME);
-        let default_lnk = format!("{DEFAULT_SHORTCUT_NAME}.lnk");
+        // Verify ownership before removing Windows Scheduled Task or Startup shortcut
+        // (never blindly delete untracked Desktop shortcuts or unrelated tasks).
         let ps = format!(
             "$ErrorActionPreference = 'SilentlyContinue'; \
-             if (Get-ScheduledTask -TaskName {t} -ErrorAction SilentlyContinue) {{ Stop-ScheduledTask -TaskName {t}; Unregister-ScheduledTask -TaskName {t} -Confirm:$false; Write-Host '[uninstall] Removed Windows Scheduled Task: {name}' }}; \
+             $Wsh = New-Object -ComObject WScript.Shell; \
+             $tObj = Get-ScheduledTask -TaskName {t} -ErrorAction SilentlyContinue; \
+             if ($tObj) {{ \
+                 $owned = $false; \
+                 foreach ($act in @($tObj.Actions)) {{ if ($act.Execute -and ($act.Execute -imatch 'ag-theme(-daemon)?(\\.exe)?$')) {{ $owned = $true }} }}; \
+                 if ($owned) {{ Stop-ScheduledTask -TaskName {t}; Unregister-ScheduledTask -TaskName {t} -Confirm:$false; Write-Host '[uninstall] Removed Windows Scheduled Task: {name}' }} \
+             }}; \
              $p = Join-Path ([Environment]::GetFolderPath('Startup')) {s_lnk}; \
-             if (Test-Path -LiteralPath $p) {{ Remove-Item -LiteralPath $p -Force; Write-Host \"[uninstall] Removed Startup shortcut: $p\" }}; \
-             $d = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) {desk_lnk}; \
-             if (Test-Path -LiteralPath $d) {{ Remove-Item -LiteralPath $d -Force; Write-Host \"[uninstall] Removed dedicated shortcut: $d\" }}",
+             if (Test-Path -LiteralPath $p) {{ \
+                 $sc = $Wsh.CreateShortcut($p); \
+                 if ($sc.TargetPath -and ($sc.TargetPath -imatch 'ag-theme(-daemon)?(\\.exe)?$')) {{ Remove-Item -LiteralPath $p -Force; Write-Host \"[uninstall] Removed Startup shortcut: $p\" }} \
+             }}",
             t = ps_single_quote(task),
             name = task,
             s_lnk = ps_single_quote(WIN_STARTUP_LNK),
-            desk_lnk = ps_single_quote(&default_lnk),
         );
         if let Ok(out) = Command::new("powershell.exe")
             .args([
@@ -1443,6 +1534,50 @@ mod tests {
 
         assert!(delete_custom_shortcut(&paths, &victim.to_string_lossy()).is_err());
         assert!(victim.is_file(), "victim file must remain untouched");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rollback_install_restores_previous_manifest_and_cleans_new_icons() {
+        let dir = std::env::temp_dir().join(format!(
+            "ag_inst_rb_{}_{}",
+            std::process::id(),
+            crate::config::next_temp_seq()
+        ));
+        let paths = AppPaths::discover(Some(&dir));
+        fs::create_dir_all(&paths.icons_dir).unwrap();
+
+        let prev = InstallManifest {
+            antigravity_exe: Some("C:\\Prev\\Antigravity.exe".into()),
+            ..Default::default()
+        };
+        write_manifest_unlocked(&paths, &prev).unwrap();
+
+        let new_icon = paths.icons_dir.join("new_custom.ico");
+        fs::write(&new_icon, b"ico").unwrap();
+        let attempted = InstallManifest {
+            antigravity_exe: Some("C:\\New\\Antigravity.exe".into()),
+            task_name: Some("NonExistentAgThemeTaskTest".into()),
+            ..Default::default()
+        };
+        write_manifest_unlocked(&paths, &attempted).unwrap();
+
+        rollback_install(
+            &paths,
+            true,
+            &prev,
+            &attempted,
+            &[],
+            &[new_icon.to_string_lossy().into_owned()],
+        );
+
+        assert!(!new_icon.exists(), "newly created icon must be rolled back");
+        let restored = read_manifest(&paths);
+        assert_eq!(
+            restored.antigravity_exe.as_deref(),
+            Some("C:\\Prev\\Antigravity.exe")
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }
