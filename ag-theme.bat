@@ -33,7 +33,7 @@ if errorlevel 1 (
 :menu
 cls
 echo ============================================================================
-echo   ag-theme — Clean Secure Liquid Glass Theme Engine (Rust Native)
+echo   ag-theme - Clean Secure Liquid Glass Theme Engine (Rust Native)
 echo ============================================================================
 echo   [1] Cai dat ^& tao shortcut rieng + bat daemon ngam (install)
 echo   [2] Bien dich lai payload (build)
