@@ -138,6 +138,9 @@ fn build_emits_zero_innerhtml_zero_has_zero_live_blur_payload() {
     assert!(compiled.contains("isTrusted"));
     assert!(compiled.contains("baseRev"));
     assert!(compiled.contains("Confirm Remove?"));
+    assert!(compiled.contains("syncStyleDedup"));
+    assert!(compiled.contains("syncTurboTurns"));
+    assert!(compiled.contains("contain: strict"));
     assert!(
         !compiled.contains(".innerHTML"),
         "Payload must contain zero .innerHTML assignments"

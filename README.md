@@ -45,6 +45,12 @@ Trình tùy biến giao diện **Liquid Glass** (Dark & Light) viết bằng **R
   - Modal Studio hỗ trợ `role="dialog"`, `aria-modal="true"`, `Escape` để đóng, và điều khiển bàn phím.
 - **Tạo Custom Shortcut ngay trong Studio hoặc CLI:**
   - Tab **Custom Shortcuts** trong Studio: nhập tên bất kỳ, tải ảnh làm icon, xem trước 256px dáng **Squircle / Circle / Square**, tự đóng gói Windows `.ico` thuần Rust.
+- **Turbo Performance Engine (Bật mặc định, công tắc bật/tắt ngay trong Studio):**
+  - Tự động **khử trùng lặp thẻ `<style>` inline** (`6.7 KB` / block Markdown) mà Antigravity gắn lặp lại trong các cuộc hội thoại dài (`style.disabled = true`, giữ bản đầu hoạt động, không làm lỗi React reconciliation).
+  - Áp dụng **`contain: strict`** lên khung cuộn chat (`autoscroll-viewport`), **`content-visibility: auto`** cho các turn chat cũ và danh sách sidebar, **`contain: layout style`** cho turn đang stream/sidebar/composer, giúp cô lập reflow và giảm rõ thời gian layout lúc AI đang gõ (đo A/B thực tế nhanh hơn **1.7×–3.1×** tùy số lượng turn so với Antigravity gốc).
+  - Dọn hàng trăm Web Animations `fade-in` tồn đọng trên các turn cũ, tạm dừng animation vô hạn khi ẩn cửa sổ (`document.hidden`), gắn `decoding="async"` / `loading="lazy"` cho ảnh trong chat, và tối ưu toàn bộ selector của `ag-theme` về dạng class $O(1)$ (**0 universal `*`**, **0 `[class*=]`**, **0 `:has()`**, **0 live blur**).
+- **Khung hội thoại sạch gọn như bản gốc:**
+  - AI Response mặc định không bọc card (có nút gạt **Response Card** trong Studio nếu cần tăng tương phản trên ảnh/video nền rối), User Prompt Bubble kính không viền mềm mại (Borderless Glass).
 - **Zero Live Blur & Zero `:has()` + Tương thích Split Browser:**
   - Pre-bake kính bão hòa màu trên offscreen canvas (`canvas.toBlob()` -> `blob:` URL với full-content 64-bit hash LRU cache) cho nền tĩnh; chuyển sang kính trong cho nền video/GIF.
   - Bảo toàn lỗ cắt `evenodd` cho Split Browser (`data-has-browser-hole`) trên cả lớp video, ảnh động và canvas FX.
