@@ -1,0 +1,331 @@
+//! Security-hardened config persistence, image magic-byte validation, and bounded logging.
+//! Every persisted config field passes an explicit allowlist, range clamp, and signature check.
+
+use crate::media_store::is_safe_media_filename;
+use crate::{utc_timestamp, Result};
+use base64::engine::general_purpose::STANDARD as BASE64;
+use base64::Engine;
+use serde_json::{Map, Value};
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::Path;
+
+pub const MAX_WALLPAPER_BYTES: usize = 4 * 1024 * 1024;
+pub const MAX_AVATAR_BYTES: usize = 256 * 1024;
+const MAX_LOG_BYTES: u64 = 256 * 1024;
+const VALID_INPUT_STYLES: &[&str] = &["liquid", "prism", "crystal", "minimal"];
+const VALID_WP_MODES: &[&str] = &["image", "video"];
+const VALID_BG_ANIMATIONS: &[&str] = &["none", "aurora", "breathe", "particles", "ripples"];
+
+/// Detects allowed raster image format strictly from binary magic bytes (never trusts extensions).
+/// Only WebP, PNG, and JPEG are allowed for inline data URIs; SVG/HTML/JS are rejected.
+pub fn detect_raster_mime(bytes: &[u8]) -> Option<&'static str> {
+    if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        return Some("image/webp");
+    }
+    if bytes.len() >= 8 && &bytes[0..8] == b"\x89PNG\r\n\x1a\n" {
+        return Some("image/png");
+    }
+    if bytes.len() >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF {
+        return Some("image/jpeg");
+    }
+    None
+}
+
+/// Validates and canonicalizes a base64 raster data URI (`image/webp`, `image/png`, `image/jpeg`).
+/// Rejects `image/svg+xml`, external `http(s):` URLs, `javascript:`, mismatched magic bytes, or oversized data.
+pub fn validate_image_data_uri(raw: &str, max_decoded_bytes: usize) -> Option<String> {
+    let trimmed = raw.trim();
+    let (declared_mime, b64_part) = if let Some(rest) = trimmed.strip_prefix("data:image/webp;base64,") {
+        ("image/webp", rest)
+    } else if let Some(rest) = trimmed.strip_prefix("data:image/png;base64,") {
+        ("image/png", rest)
+    } else if let Some(rest) = trimmed.strip_prefix("data:image/jpeg;base64,") {
+        ("image/jpeg", rest)
+    } else {
+        return None;
+    };
+
+    if b64_part.is_empty() {
+        return None;
+    }
+
+    let max_b64_len = (max_decoded_bytes / 3 + 2) * 4;
+    if b64_part.len() > max_b64_len {
+        return None;
+    }
+
+    if !b64_part
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
+    {
+        return None;
+    }
+
+    let decoded = BASE64.decode(b64_part).ok()?;
+    if decoded.is_empty() || decoded.len() > max_decoded_bytes {
+        return None;
+    }
+
+    let detected_mime = detect_raster_mime(&decoded)?;
+    if detected_mime != declared_mime {
+        return None;
+    }
+
+    Some(format!(
+        "data:{detected_mime};base64,{}",
+        BASE64.encode(&decoded)
+    ))
+}
+
+pub fn is_safe_name(s: &str) -> bool {
+    let trimmed = s.trim();
+    if trimmed.is_empty() || trimmed.len() > 80 {
+        return false;
+    }
+    !trimmed.chars().any(|c| {
+        c.is_control()
+            || matches!(
+                c,
+                '<' | '>' | '"' | '\'' | '\\' | ';' | '{' | '}' | '(' | ')' | '`'
+            )
+    })
+}
+
+fn clamp_i64(val: &Value, min: i64, max: i64) -> Option<Value> {
+    let n = val
+        .as_i64()
+        .or_else(|| val.as_u64().and_then(|u| i64::try_from(u).ok()))
+        .or_else(|| val.as_f64().filter(|f| f.is_finite()).map(|f| f.round() as i64))?;
+    Some(Value::from(n.clamp(min, max)))
+}
+
+/// Filters and normalizes an untrusted config object using a strict key/type/range allowlist.
+pub fn sanitize_config_map(incoming: &Map<String, Value>) -> Map<String, Value> {
+    let mut clean = Map::new();
+
+    for (key, val) in incoming {
+        match key.as_str() {
+            "themeName" | "bubbleName" => {
+                if let Some(s) = val.as_str() {
+                    if is_safe_name(s) {
+                        clean.insert(key.clone(), Value::String(s.trim().to_string()));
+                    }
+                }
+            }
+            "inputStyle" => {
+                if let Some(s) = val.as_str() {
+                    if VALID_INPUT_STYLES.contains(&s) {
+                        clean.insert(key.clone(), Value::String(s.to_string()));
+                    }
+                }
+            }
+            "wpMode" => {
+                if let Some(s) = val.as_str() {
+                    if VALID_WP_MODES.contains(&s) {
+                        clean.insert(key.clone(), Value::String(s.to_string()));
+                    }
+                }
+            }
+            "bgAnimation" => {
+                if let Some(s) = val.as_str() {
+                    if VALID_BG_ANIMATIONS.contains(&s) {
+                        clean.insert(key.clone(), Value::String(s.to_string()));
+                    }
+                }
+            }
+            "dimming" => {
+                if let Some(v) = clamp_i64(val, 10, 92) {
+                    clean.insert(key.clone(), v);
+                }
+            }
+            "glassBlur" => {
+                if let Some(v) = clamp_i64(val, 0, 18) {
+                    clean.insert(key.clone(), v);
+                }
+            }
+            "glassSaturation" => {
+                if let Some(v) = clamp_i64(val, 100, 220) {
+                    clean.insert(key.clone(), v);
+                }
+            }
+            "specularStrength" => {
+                if let Some(v) = clamp_i64(val, 0, 100) {
+                    clean.insert(key.clone(), v);
+                }
+            }
+            "animSpeed" | "videoSpeed" => {
+                if let Some(v) = clamp_i64(val, 25, 200) {
+                    clean.insert(key.clone(), v);
+                }
+            }
+            "animIntensity" => {
+                if let Some(v) = clamp_i64(val, 10, 100) {
+                    clean.insert(key.clone(), v);
+                }
+            }
+            "avatarSize" => {
+                if let Some(v) = clamp_i64(val, 22, 52) {
+                    clean.insert(key.clone(), v);
+                }
+            }
+            "avatarRadius" => {
+                if let Some(v) = clamp_i64(val, 0, 50) {
+                    clean.insert(key.clone(), v);
+                }
+            }
+            "wpEnabled" | "cursorGlint" | "prismRim" | "uiAnimations" | "videoPaused" => {
+                if let Some(b) = val.as_bool() {
+                    clean.insert(key.clone(), Value::Bool(b));
+                }
+            }
+            "customWp" => {
+                if let Some(s) = val.as_str() {
+                    let t = s.trim();
+                    if t.is_empty() {
+                        clean.insert(key.clone(), Value::String(String::new()));
+                    } else if let Some(valid_uri) = validate_image_data_uri(t, MAX_WALLPAPER_BYTES) {
+                        clean.insert(key.clone(), Value::String(valid_uri));
+                    }
+                }
+            }
+            "customMedia" | "customVideo" => {
+                if let Some(s) = val.as_str() {
+                    let t = s.trim();
+                    if t.is_empty() || is_safe_media_filename(t) {
+                        clean.insert(key.clone(), Value::String(t.to_string()));
+                    }
+                }
+            }
+            "userAvatar" | "agentAvatar" => {
+                if let Some(s) = val.as_str() {
+                    let t = s.trim();
+                    if t.is_empty() || t == "none" {
+                        clean.insert(key.clone(), Value::String(t.to_string()));
+                    } else if let Some(valid_uri) = validate_image_data_uri(t, MAX_AVATAR_BYTES) {
+                        clean.insert(key.clone(), Value::String(valid_uri));
+                    }
+                }
+            }
+            _ => {
+                // Unknown keys are dropped by default (strict allowlist).
+            }
+        }
+    }
+
+    clean
+}
+
+pub fn read_config(path: &Path) -> Map<String, Value> {
+    let Ok(raw) = fs::read_to_string(path) else {
+        return Map::new();
+    };
+    match serde_json::from_str::<Value>(&raw) {
+        Ok(Value::Object(map)) => sanitize_config_map(&map),
+        _ => Map::new(),
+    }
+}
+
+pub fn save_config_merge(path: &Path, incoming: &Map<String, Value>) -> Result<Map<String, Value>> {
+    let mut merged = read_config(path);
+    let sanitized = sanitize_config_map(incoming);
+    for (k, v) in sanitized {
+        merged.insert(k, v);
+    }
+    let json = serde_json::to_string_pretty(&Value::Object(merged.clone()))?;
+    atomic_write(path, json.as_bytes())?;
+    Ok(merged)
+}
+
+pub fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
+    if let Some(parent) = path.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent)?;
+        }
+    }
+    let mut tmp = path.as_os_str().to_os_string();
+    tmp.push(format!(".{}.tmp", std::process::id()));
+    let tmp_path = std::path::PathBuf::from(tmp);
+
+    {
+        let mut f = fs::File::create(&tmp_path)?;
+        f.write_all(bytes)?;
+        let _ = f.sync_all();
+    }
+
+    if fs::rename(&tmp_path, path).is_err() {
+        let _ = fs::remove_file(path);
+        if let Err(err) = fs::rename(&tmp_path, path) {
+            let _ = fs::remove_file(&tmp_path);
+            return Err(err.into());
+        }
+    }
+    Ok(())
+}
+
+pub fn append_log(log_file: &Path, msg: &str, echo_stdout: bool) {
+    let line = format!("[{}] {}\n", utc_timestamp(), msg);
+    if let Ok(meta) = fs::metadata(log_file) {
+        if meta.len() > MAX_LOG_BYTES {
+            let _ = fs::write(log_file, b"");
+        }
+    }
+    if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(log_file) {
+        let _ = f.write_all(line.as_bytes());
+    }
+    if echo_stdout {
+        let _ = std::io::stdout().write_all(line.as_bytes());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn rejects_svg_xss_external_urls_and_mismatched_magic_bytes() {
+        let fake_png = format!(
+            "data:image/png;base64,{}",
+            BASE64.encode(b"<svg onload=alert(1)></svg>")
+        );
+        assert!(validate_image_data_uri(&fake_png, MAX_AVATAR_BYTES).is_none());
+
+        let real_svg = format!(
+            "data:image/svg+xml;base64,{}",
+            BASE64.encode(b"<svg xmlns='http://www.w3.org/2000/svg'/>")
+        );
+        assert!(validate_image_data_uri(&real_svg, MAX_AVATAR_BYTES).is_none());
+
+        let mut png_bytes = Vec::from(&b"\x89PNG\r\n\x1a\n"[..]);
+        png_bytes.extend_from_slice(&[0u8; 16]);
+        let valid_png = format!("data:image/png;base64,{}", BASE64.encode(&png_bytes));
+        assert_eq!(
+            validate_image_data_uri(&valid_png, MAX_AVATAR_BYTES),
+            Some(valid_png)
+        );
+    }
+
+    #[test]
+    fn sanitizes_untrusted_config_fields_including_video_and_animation() {
+        let mut raw = Map::new();
+        raw.insert("themeName".into(), json!("Tahoe Midnight"));
+        raw.insert("wpMode".into(), json!("video"));
+        raw.insert("bgAnimation".into(), json!("aurora"));
+        raw.insert("animSpeed".into(), json!(500));
+        raw.insert("customVideo".into(), json!("0123456789abcdef_live.mp4"));
+        raw.insert("customMedia".into(), json!("../../etc/passwd"));
+        raw.insert("unknownInjection".into(), json!("bad"));
+
+        let clean = sanitize_config_map(&raw);
+        assert_eq!(clean.get("wpMode"), Some(&json!("video")));
+        assert_eq!(clean.get("bgAnimation"), Some(&json!("aurora")));
+        assert_eq!(clean.get("animSpeed"), Some(&json!(200)));
+        assert_eq!(
+            clean.get("customVideo"),
+            Some(&json!("0123456789abcdef_live.mp4"))
+        );
+        assert!(!clean.contains_key("customMedia"));
+        assert!(!clean.contains_key("unknownInjection"));
+    }
+}

@@ -1,0 +1,17 @@
+# Build & runtime outputs
+target/
+dist/
+*.exe
+*.pdb
+
+# Local user state, custom icons, imported media & logs
+theme_config.json
+install_manifest.json
+daemon.pid
+daemon.log
+icons/
+themes/media/
+
+# OS junk
+.DS_Store
+Thumbs.db

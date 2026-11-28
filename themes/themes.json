@@ -1,0 +1,1640 @@
+{
+  "Tahoe Midnight": {
+    "concept": "Deep Sapphire & Glacial Cyan • Dark Liquid Glass",
+    "isLight": false,
+    "primary": "#38bdf8",
+    "secondary": "#818cf8",
+    "glow": "rgba(56, 189, 248, 0.24)",
+    "secondaryGlow": "rgba(129, 140, 248, 0.20)",
+    "rimTop": "rgba(255, 255, 255, 0.44)",
+    "rimBottom": "rgba(56, 189, 248, 0.34)",
+    "bg": "linear-gradient(148deg, rgba(16, 28, 52, 0.72) 0%, rgba(8, 14, 29, 0.84) 100%)",
+    "frameBg": "linear-gradient(135deg, rgba(255, 255, 255, 0.46) 0%, rgba(56, 189, 248, 0.44) 45%, rgba(129, 140, 248, 0.48) 100%)",
+    "textColor": "#f8fafc",
+    "borderColor": "rgba(186, 230, 253, 0.24)",
+    "innerBorder": "1px solid rgba(255, 255, 255, 0.12)",
+    "clearBackdrop": true,
+    "overlayRgb": "5, 10, 22",
+    "bgPosition": "center center",
+    "pureBg": "radial-gradient(circle at 18% 22%, rgba(56, 189, 248, 0.30) 0%, transparent 48%), radial-gradient(circle at 82% 28%, rgba(129, 140, 248, 0.28) 0%, transparent 52%), radial-gradient(circle at 52% 88%, rgba(14, 165, 233, 0.22) 0%, transparent 50%), linear-gradient(155deg, #060b18 0%, #0b132b 52%, #070c1a 100%)",
+    "mesh": {
+      "base": "#070c1a",
+      "stops": [
+        {
+          "x": 0.18,
+          "y": 0.22,
+          "r": 0.56,
+          "color": "rgba(56, 189, 248, 0.42)"
+        },
+        {
+          "x": 0.82,
+          "y": 0.28,
+          "r": 0.58,
+          "color": "rgba(129, 140, 248, 0.38)"
+        },
+        {
+          "x": 0.52,
+          "y": 0.88,
+          "r": 0.54,
+          "color": "rgba(14, 165, 233, 0.32)"
+        },
+        {
+          "x": 0.44,
+          "y": 0.42,
+          "r": 0.42,
+          "color": "rgba(30, 64, 175, 0.30)"
+        }
+      ]
+    },
+    "wallpaper": "",
+    "unifiedGlass": true,
+    "sidebarBg": "rgba(12, 22, 42, 0.24)",
+    "sidebarHoverBg": "rgba(186, 230, 253, 0.12)",
+    "sidebarEnhanceText": true,
+    "headerBg": "rgba(12, 22, 42, 0.24)",
+    "headerBorder": "rgba(255, 255, 255, 0.12)",
+    "aiCardBg": "rgba(9, 16, 32, 0.64)",
+    "aiCardBorder": "rgba(186, 230, 253, 0.18)",
+    "btnBg": "rgba(20, 38, 68, 0.52)",
+    "inputGlassBg": "rgba(10, 18, 36, 0.48)",
+    "inputCardBg": "linear-gradient(150deg, rgba(13, 24, 46, 0.78) 0%, rgba(7, 13, 26, 0.86) 100%)",
+    "modalBg": "rgba(9, 15, 29, 0.94)",
+    "modalHeaderBg": "rgba(15, 26, 48, 0.88)",
+    "cardBg": "rgba(14, 24, 46, 0.72)",
+    "cardSelectedBg": "rgba(26, 52, 92, 0.74)"
+  },
+  "Glacial Daylight": {
+    "concept": "Pearl Ice & Sky Refraction • Light Liquid Glass",
+    "isLight": true,
+    "primary": "#0284c7",
+    "secondary": "#6366f1",
+    "glow": "rgba(2, 132, 199, 0.18)",
+    "secondaryGlow": "rgba(99, 102, 241, 0.14)",
+    "rimTop": "rgba(255, 255, 255, 0.92)",
+    "rimBottom": "rgba(2, 132, 199, 0.26)",
+    "bg": "linear-gradient(148deg, rgba(255, 255, 255, 0.82) 0%, rgba(236, 245, 255, 0.88) 100%)",
+    "frameBg": "linear-gradient(135deg, rgba(255, 255, 255, 0.95) 0%, rgba(56, 189, 248, 0.45) 50%, rgba(99, 102, 241, 0.42) 100%)",
+    "textColor": "#0f172a",
+    "borderColor": "rgba(15, 23, 42, 0.14)",
+    "innerBorder": "1px solid rgba(255, 255, 255, 0.75)",
+    "clearBackdrop": true,
+    "overlayRgb": "244, 248, 255",
+    "bgPosition": "center center",
+    "pureBg": "radial-gradient(circle at 20% 18%, rgba(125, 211, 252, 0.52) 0%, transparent 50%), radial-gradient(circle at 82% 24%, rgba(165, 180, 252, 0.45) 0%, transparent 52%), radial-gradient(circle at 55% 86%, rgba(186, 230, 253, 0.56) 0%, transparent 52%), linear-gradient(155deg, #f1f7ff 0%, #e4efff 50%, #edf4ff 100%)",
+    "mesh": {
+      "base": "#eaf2ff",
+      "stops": [
+        {
+          "x": 0.2,
+          "y": 0.18,
+          "r": 0.56,
+          "color": "rgba(125, 211, 252, 0.62)"
+        },
+        {
+          "x": 0.82,
+          "y": 0.24,
+          "r": 0.58,
+          "color": "rgba(165, 180, 252, 0.52)"
+        },
+        {
+          "x": 0.55,
+          "y": 0.86,
+          "r": 0.56,
+          "color": "rgba(103, 232, 249, 0.44)"
+        },
+        {
+          "x": 0.36,
+          "y": 0.58,
+          "r": 0.46,
+          "color": "rgba(255, 255, 255, 0.72)"
+        }
+      ]
+    },
+    "wallpaper": "",
+    "unifiedGlass": true,
+    "sidebarBg": "rgba(255, 255, 255, 0.46)",
+    "sidebarHoverBg": "rgba(2, 132, 199, 0.11)",
+    "sidebarEnhanceText": false,
+    "headerBg": "rgba(255, 255, 255, 0.46)",
+    "headerBorder": "rgba(15, 23, 42, 0.10)",
+    "aiCardBg": "rgba(255, 255, 255, 0.74)",
+    "aiCardBorder": "rgba(15, 23, 42, 0.12)",
+    "btnBg": "rgba(255, 255, 255, 0.72)",
+    "inputGlassBg": "rgba(255, 255, 255, 0.64)",
+    "inputCardBg": "linear-gradient(150deg, rgba(255, 255, 255, 0.86) 0%, rgba(241, 247, 255, 0.90) 100%)",
+    "modalBg": "rgba(248, 251, 255, 0.96)",
+    "modalHeaderBg": "rgba(238, 245, 255, 0.94)",
+    "cardBg": "rgba(255, 255, 255, 0.82)",
+    "cardSelectedBg": "rgba(224, 242, 254, 0.88)",
+    "uiTextColor": "#0f172a",
+    "uiMutedColor": "#334155",
+    "pillBg": "rgba(255, 255, 255, 0.78)",
+    "pillHoverBg": "rgba(255, 255, 255, 0.96)",
+    "pillTextColor": "#0f172a",
+    "pillBorder": "rgba(15, 23, 42, 0.14)"
+  },
+  "Aurora Prism": {
+    "concept": "Bioluminescent Emerald & Violet • Iridescent Liquid Glass",
+    "isLight": false,
+    "primary": "#34d399",
+    "secondary": "#a78bfa",
+    "glow": "rgba(52, 211, 153, 0.24)",
+    "secondaryGlow": "rgba(167, 139, 250, 0.22)",
+    "rimTop": "rgba(255, 255, 255, 0.42)",
+    "rimBottom": "rgba(52, 211, 153, 0.36)",
+    "bg": "linear-gradient(148deg, rgba(12, 34, 34, 0.74) 0%, rgba(14, 15, 32, 0.86) 100%)",
+    "frameBg": "linear-gradient(135deg, rgba(255, 255, 255, 0.42) 0%, rgba(52, 211, 153, 0.50) 48%, rgba(167, 139, 250, 0.50) 100%)",
+    "textColor": "#f8fafc",
+    "borderColor": "rgba(167, 243, 208, 0.24)",
+    "innerBorder": "1px solid rgba(255, 255, 255, 0.11)",
+    "clearBackdrop": true,
+    "overlayRgb": "5, 14, 18",
+    "bgPosition": "center center",
+    "pureBg": "radial-gradient(circle at 22% 26%, rgba(16, 185, 129, 0.30) 0%, transparent 48%), radial-gradient(circle at 78% 22%, rgba(139, 92, 246, 0.28) 0%, transparent 50%), radial-gradient(circle at 60% 84%, rgba(6, 182, 212, 0.22) 0%, transparent 48%), linear-gradient(155deg, #040d12 0%, #091822 50%, #0c0d1c 100%)",
+    "mesh": {
+      "base": "#060e16",
+      "stops": [
+        {
+          "x": 0.22,
+          "y": 0.26,
+          "r": 0.56,
+          "color": "rgba(16, 185, 129, 0.42)"
+        },
+        {
+          "x": 0.78,
+          "y": 0.22,
+          "r": 0.56,
+          "color": "rgba(139, 92, 246, 0.38)"
+        },
+        {
+          "x": 0.6,
+          "y": 0.84,
+          "r": 0.54,
+          "color": "rgba(6, 182, 212, 0.32)"
+        }
+      ]
+    },
+    "wallpaper": "",
+    "unifiedGlass": true,
+    "sidebarBg": "rgba(8, 22, 26, 0.26)",
+    "sidebarHoverBg": "rgba(52, 211, 153, 0.14)",
+    "sidebarEnhanceText": true,
+    "headerBg": "rgba(8, 22, 26, 0.26)",
+    "headerBorder": "rgba(167, 243, 208, 0.12)",
+    "aiCardBg": "rgba(7, 18, 22, 0.66)",
+    "aiCardBorder": "rgba(167, 243, 208, 0.18)",
+    "btnBg": "rgba(12, 36, 38, 0.54)",
+    "inputGlassBg": "rgba(8, 20, 24, 0.50)",
+    "inputCardBg": "linear-gradient(150deg, rgba(10, 26, 30, 0.78) 0%, rgba(8, 12, 22, 0.88) 100%)",
+    "modalBg": "rgba(8, 16, 20, 0.94)",
+    "modalHeaderBg": "rgba(12, 26, 30, 0.88)",
+    "cardBg": "rgba(11, 24, 28, 0.74)",
+    "cardSelectedBg": "rgba(20, 56, 54, 0.72)"
+  },
+  "Amber Obsidian": {
+    "concept": "Smoked Glass & Liquid Champagne Gold • Warm Dark",
+    "isLight": false,
+    "primary": "#fbbf24",
+    "secondary": "#fb923c",
+    "glow": "rgba(251, 191, 36, 0.24)",
+    "secondaryGlow": "rgba(251, 146, 60, 0.20)",
+    "rimTop": "rgba(255, 247, 237, 0.42)",
+    "rimBottom": "rgba(251, 191, 36, 0.36)",
+    "bg": "linear-gradient(148deg, rgba(34, 24, 16, 0.76) 0%, rgba(16, 12, 10, 0.88) 100%)",
+    "frameBg": "linear-gradient(135deg, rgba(255, 247, 237, 0.44) 0%, rgba(251, 191, 36, 0.52) 48%, rgba(251, 146, 60, 0.44) 100%)",
+    "textColor": "#fefce8",
+    "borderColor": "rgba(253, 230, 138, 0.24)",
+    "innerBorder": "1px solid rgba(255, 255, 255, 0.10)",
+    "clearBackdrop": true,
+    "overlayRgb": "14, 10, 8",
+    "bgPosition": "center center",
+    "pureBg": "radial-gradient(circle at 76% 24%, rgba(245, 158, 11, 0.28) 0%, transparent 48%), radial-gradient(circle at 20% 78%, rgba(234, 88, 12, 0.22) 0%, transparent 50%), linear-gradient(155deg, #100c0a 0%, #1a120d 55%, #0c0908 100%)",
+    "mesh": {
+      "base": "#0f0b09",
+      "stops": [
+        {
+          "x": 0.76,
+          "y": 0.24,
+          "r": 0.56,
+          "color": "rgba(245, 158, 11, 0.40)"
+        },
+        {
+          "x": 0.2,
+          "y": 0.78,
+          "r": 0.56,
+          "color": "rgba(234, 88, 12, 0.30)"
+        },
+        {
+          "x": 0.48,
+          "y": 0.46,
+          "r": 0.44,
+          "color": "rgba(180, 83, 9, 0.24)"
+        }
+      ]
+    },
+    "wallpaper": "",
+    "unifiedGlass": true,
+    "sidebarBg": "rgba(22, 16, 12, 0.28)",
+    "sidebarHoverBg": "rgba(251, 191, 36, 0.13)",
+    "sidebarEnhanceText": true,
+    "headerBg": "rgba(22, 16, 12, 0.28)",
+    "headerBorder": "rgba(253, 230, 138, 0.12)",
+    "aiCardBg": "rgba(18, 13, 10, 0.68)",
+    "aiCardBorder": "rgba(253, 230, 138, 0.18)",
+    "btnBg": "rgba(44, 30, 18, 0.56)",
+    "inputGlassBg": "rgba(20, 14, 10, 0.52)",
+    "inputCardBg": "linear-gradient(150deg, rgba(28, 20, 14, 0.82) 0%, rgba(15, 11, 9, 0.90) 100%)",
+    "modalBg": "rgba(16, 12, 10, 0.95)",
+    "modalHeaderBg": "rgba(28, 20, 14, 0.90)",
+    "cardBg": "rgba(24, 18, 13, 0.76)",
+    "cardSelectedBg": "rgba(62, 42, 20, 0.72)"
+  },
+  "Sakura Frosted": {
+    "concept": "Porcelain Rose Quartz & Mist • Soft Light Liquid Glass",
+    "isLight": true,
+    "primary": "#db2777",
+    "secondary": "#9333ea",
+    "glow": "rgba(219, 39, 119, 0.16)",
+    "secondaryGlow": "rgba(147, 51, 234, 0.14)",
+    "rimTop": "rgba(255, 255, 255, 0.94)",
+    "rimBottom": "rgba(219, 39, 119, 0.24)",
+    "bg": "linear-gradient(148deg, rgba(255, 250, 252, 0.84) 0%, rgba(253, 240, 248, 0.90) 100%)",
+    "frameBg": "linear-gradient(135deg, rgba(255, 255, 255, 0.95) 0%, rgba(244, 114, 182, 0.44) 50%, rgba(192, 132, 252, 0.42) 100%)",
+    "textColor": "#1f1224",
+    "borderColor": "rgba(31, 18, 36, 0.14)",
+    "innerBorder": "1px solid rgba(255, 255, 255, 0.80)",
+    "clearBackdrop": true,
+    "overlayRgb": "255, 246, 251",
+    "bgPosition": "center center",
+    "pureBg": "radial-gradient(circle at 24% 20%, rgba(249, 168, 212, 0.48) 0%, transparent 50%), radial-gradient(circle at 80% 26%, rgba(216, 180, 254, 0.44) 0%, transparent 52%), radial-gradient(circle at 52% 88%, rgba(254, 205, 211, 0.46) 0%, transparent 52%), linear-gradient(155deg, #fff5fa 0%, #f9ecfb 52%, #fef2f8 100%)",
+    "mesh": {
+      "base": "#fdf2f8",
+      "stops": [
+        {
+          "x": 0.24,
+          "y": 0.2,
+          "r": 0.56,
+          "color": "rgba(249, 168, 212, 0.56)"
+        },
+        {
+          "x": 0.8,
+          "y": 0.26,
+          "r": 0.56,
+          "color": "rgba(216, 180, 254, 0.50)"
+        },
+        {
+          "x": 0.52,
+          "y": 0.88,
+          "r": 0.54,
+          "color": "rgba(253, 186, 116, 0.30)"
+        }
+      ]
+    },
+    "wallpaper": "",
+    "unifiedGlass": true,
+    "sidebarBg": "rgba(255, 255, 255, 0.48)",
+    "sidebarHoverBg": "rgba(219, 39, 119, 0.10)",
+    "sidebarEnhanceText": false,
+    "headerBg": "rgba(255, 255, 255, 0.48)",
+    "headerBorder": "rgba(31, 18, 36, 0.10)",
+    "aiCardBg": "rgba(255, 255, 255, 0.76)",
+    "aiCardBorder": "rgba(31, 18, 36, 0.12)",
+    "btnBg": "rgba(255, 255, 255, 0.74)",
+    "inputGlassBg": "rgba(255, 255, 255, 0.64)",
+    "inputCardBg": "linear-gradient(150deg, rgba(255, 255, 255, 0.88) 0%, rgba(253, 242, 248, 0.92) 100%)",
+    "modalBg": "rgba(255, 250, 253, 0.96)",
+    "modalHeaderBg": "rgba(253, 242, 248, 0.94)",
+    "cardBg": "rgba(255, 255, 255, 0.84)",
+    "cardSelectedBg": "rgba(252, 231, 243, 0.90)",
+    "uiTextColor": "#1f1224",
+    "uiMutedColor": "#4c3656",
+    "pillBg": "rgba(255, 255, 255, 0.80)",
+    "pillHoverBg": "rgba(255, 255, 255, 0.96)",
+    "pillTextColor": "#1f1224",
+    "pillBorder": "rgba(31, 18, 36, 0.14)"
+  },
+  "Mint Apple": {
+    "concept": "Discord • Fresh Mint & Crisp Apple • Light",
+    "isLight": true,
+    "primary": "#059669",
+    "secondary": "#65a30d",
+    "glow": "rgba(5, 150, 105, 0.18)",
+    "secondaryGlow": "rgba(101, 163, 13, 0.15)",
+    "rimTop": "rgba(255, 255, 255, 0.94)",
+    "rimBottom": "rgba(5, 150, 105, 0.28)",
+    "bg": "linear-gradient(148deg, rgba(255, 255, 255, 0.84) 0%, rgba(225, 242, 233, 0.90) 100%)",
+    "frameBg": "linear-gradient(135deg, rgba(255, 255, 255, 0.95) 0%, rgba(5, 150, 105, 0.42) 52%, rgba(101, 163, 13, 0.38) 100%)",
+    "textColor": "#0c2419",
+    "borderColor": "rgba(12, 36, 25, 0.14)",
+    "innerBorder": "1px solid rgba(255, 255, 255, 0.80)",
+    "clearBackdrop": true,
+    "overlayRgb": "225, 242, 233",
+    "bgPosition": "center center",
+    "pureBg": "linear-gradient(180deg, #A9D9BF 0%, #AFDCAC 50%, #C1E1AF 100%)",
+    "mesh": {
+      "base": "#b3ddb8",
+      "stops": [
+        {
+          "x": 0.2,
+          "y": 0.18,
+          "r": 0.62,
+          "color": "rgba(169, 217, 191, 0.88)"
+        },
+        {
+          "x": 0.54,
+          "y": 0.52,
+          "r": 0.58,
+          "color": "rgba(175, 220, 172, 0.78)"
+        },
+        {
+          "x": 0.82,
+          "y": 0.84,
+          "r": 0.64,
+          "color": "rgba(193, 225, 175, 0.88)"
+        }
+      ]
+    },
+    "wallpaper": "",
+    "unifiedGlass": true,
+    "sidebarBg": "rgba(255, 255, 255, 0.44)",
+    "sidebarHoverBg": "rgba(5, 150, 105, 0.11)",
+    "sidebarEnhanceText": false,
+    "headerBg": "rgba(255, 255, 255, 0.44)",
+    "headerBorder": "rgba(12, 36, 25, 0.1)",
+    "aiCardBg": "rgba(255, 255, 255, 0.76)",
+    "aiCardBorder": "rgba(12, 36, 25, 0.12)",
+    "btnBg": "rgba(255, 255, 255, 0.72)",
+    "inputGlassBg": "rgba(255, 255, 255, 0.64)",
+    "inputCardBg": "linear-gradient(150deg, rgba(255, 255, 255, 0.88) 0%, rgba(225, 242, 233, 0.92) 100%)",
+    "modalBg": "rgba(241, 249, 245, 0.96)",
+    "modalHeaderBg": "rgba(236, 247, 235, 0.94)",
+    "cardBg": "rgba(255, 255, 255, 0.82)",
+    "cardSelectedBg": "rgba(205, 233, 218, 0.88)",
+    "uiTextColor": "#0c2419",
+    "uiMutedColor": "#2f5242",
+    "pillBg": "rgba(255, 255, 255, 0.82)",
+    "pillHoverBg": "rgba(255, 255, 255, 0.96)",
+    "pillTextColor": "#0c2419",
+    "pillBorder": "rgba(12, 36, 25, 0.14)"
+  },
+  "Citrus Sherbert": {
+    "concept": "Discord • Lemon Cream & Warm Peach • Light",
+    "isLight": true,
+    "primary": "#ea580c",
+    "secondary": "#d97706",
+    "glow": "rgba(234, 88, 12, 0.18)",
+    "secondaryGlow": "rgba(217, 119, 6, 0.15)",
+    "rimTop": "rgba(255, 255, 255, 0.94)",
+    "rimBottom": "rgba(234, 88, 12, 0.28)",
+    "bg": "linear-gradient(148deg, rgba(255, 255, 255, 0.84) 0%, rgba(253, 241, 218, 0.90) 100%)",
+    "frameBg": "linear-gradient(135deg, rgba(255, 255, 255, 0.95) 0%, rgba(234, 88, 12, 0.42) 52%, rgba(217, 119, 6, 0.38) 100%)",
+    "textColor": "#2d1607",
+    "borderColor": "rgba(45, 22, 7, 0.14)",
+    "innerBorder": "1px solid rgba(255, 255, 255, 0.80)",
+    "clearBackdrop": true,
+    "overlayRgb": "253, 241, 218",
+    "bgPosition": "center center",
+    "pureBg": "linear-gradient(180deg, #F8D695 0%, #F7C9A0 50%, #F6BFA8 100%)",
+    "mesh": {
+      "base": "#f7ca9e",
+      "stops": [
+        {
+          "x": 0.2,
+          "y": 0.18,
+          "r": 0.62,
+          "color": "rgba(248, 214, 149, 0.88)"
+        },
+        {
+          "x": 0.54,
+          "y": 0.52,
+          "r": 0.58,
+          "color": "rgba(247, 201, 160, 0.78)"
+        },
+        {
+          "x": 0.82,
+          "y": 0.84,
+          "r": 0.64,
+          "color": "rgba(246, 191, 168, 0.88)"
+        }
+      ]
+    },
+    "wallpaper": "",
+    "unifiedGlass": true,
+    "sidebarBg": "rgba(255, 255, 255, 0.44)",
+    "sidebarHoverBg": "rgba(234, 88, 12, 0.11)",
+    "sidebarEnhanceText": false,
+    "headerBg": "rgba(255, 255, 255, 0.44)",
+    "headerBorder": "rgba(45, 22, 7, 0.1)",
+    "aiCardBg": "rgba(255, 255, 255, 0.76)",
+    "aiCardBorder": "rgba(45, 22, 7, 0.12)",
+    "btnBg": "rgba(255, 255, 255, 0.72)",
+    "inputGlassBg": "rgba(255, 255, 255, 0.64)",
+    "inputCardBg": "linear-gradient(150deg, rgba(255, 255, 255, 0.88) 0%, rgba(253, 241, 218, 0.92) 100%)",
+    "modalBg": "rgba(254, 248, 238, 0.96)",
+    "modalHeaderBg": "rgba(253, 242, 232, 0.94)",
+    "cardBg": "rgba(255, 255, 255, 0.82)",
+    "cardSelectedBg": "rgba(251, 231, 194, 0.88)",
+    "uiTextColor": "#2d1607",
+    "uiMutedColor": "#5c3820",
+    "pillBg": "rgba(255, 255, 255, 0.82)",
+    "pillHoverBg": "rgba(255, 255, 255, 0.96)",
+    "pillTextColor": "#2d1607",
+    "pillBorder": "rgba(45, 22, 7, 0.14)"
+  },
+  "Retro Raincloud": {
+    "concept": "Discord • Periwinkle Mist & Rain Blue • Light",
+    "isLight": true,
+    "primary": "#4f46e5",
+    "secondary": "#0284c7",
+    "glow": "rgba(79, 70, 229, 0.18)",
+    "secondaryGlow": "rgba(2, 132, 199, 0.15)",
+    "rimTop": "rgba(255, 255, 255, 0.94)",
+    "rimBottom": "rgba(79, 70, 229, 0.28)",
+    "bg": "linear-gradient(148deg, rgba(255, 255, 255, 0.84) 0%, rgba(232, 232, 242, 0.90) 100%)",
+    "frameBg": "linear-gradient(135deg, rgba(255, 255, 255, 0.95) 0%, rgba(79, 70, 229, 0.42) 52%, rgba(2, 132, 199, 0.38) 100%)",
+    "textColor": "#131b30",
+    "borderColor": "rgba(19, 27, 48, 0.14)",
+    "innerBorder": "1px solid rgba(255, 255, 255, 0.80)",
+    "clearBackdrop": true,
+    "overlayRgb": "232, 232, 242",
+    "bgPosition": "center center",
+    "pureBg": "linear-gradient(135deg, #BCBCDA 0%, #B7BBD8 50%, #98BBCE 100%)",
+    "mesh": {
+      "base": "#b3bad6",
+      "stops": [
+        {
+          "x": 0.2,
+          "y": 0.18,
+          "r": 0.62,
+          "color": "rgba(188, 188, 218, 0.88)"
+        },
+        {
+          "x": 0.54,
+          "y": 0.52,
+          "r": 0.58,
+          "color": "rgba(183, 187, 216, 0.78)"
+        },
+        {
+          "x": 0.82,
+          "y": 0.84,
+          "r": 0.64,
+          "color": "rgba(152, 187, 206, 0.88)"
+        }
+      ]
+    },
+    "wallpaper": "",
+    "unifiedGlass": true,
+    "sidebarBg": "rgba(255, 255, 255, 0.44)",
+    "sidebarHoverBg": "rgba(79, 70, 229, 0.11)",
+    "sidebarEnhanceText": false,
+    "headerBg": "rgba(255, 255, 255, 0.44)",
+    "headerBorder": "rgba(19, 27, 48, 0.1)",
+    "aiCardBg": "rgba(255, 255, 255, 0.76)",
+    "aiCardBorder": "rgba(19, 27, 48, 0.12)",
+    "btnBg": "rgba(255, 255, 255, 0.72)",
+    "inputGlassBg": "rgba(255, 255, 255, 0.64)",
+    "inputCardBg": "linear-gradient(150deg, rgba(255, 255, 255, 0.88) 0%, rgba(232, 232, 242, 0.92) 100%)",
+    "modalBg": "rgba(244, 244, 249, 0.96)",
+    "modalHeaderBg": "rgba(238, 239, 246, 0.94)",
+    "cardBg": "rgba(255, 255, 255, 0.82)",
+    "cardSelectedBg": "rgba(216, 216, 234, 0.88)",
+    "uiTextColor": "#131b30",
+    "uiMutedColor": "#364463",
+    "pillBg": "rgba(255, 255, 255, 0.82)",
+    "pillHoverBg": "rgba(255, 255, 255, 0.96)",
+    "pillTextColor": "#131b30",
+    "pillBorder": "rgba(19, 27, 48, 0.14)"
+  },
+  "Hanami": {
+    "concept": "Discord • Spring Blossom & Soft Matcha • Light",
+    "isLight": true,
+    "primary": "#db2777",
+    "secondary": "#16a34a",
+    "glow": "rgba(219, 39, 119, 0.18)",
+    "secondaryGlow": "rgba(22, 163, 74, 0.15)",
+    "rimTop": "rgba(255, 255, 255, 0.94)",
+    "rimBottom": "rgba(219, 39, 119, 0.28)",
+    "bg": "linear-gradient(148deg, rgba(255, 255, 255, 0.84) 0%, rgba(239, 248, 238, 0.90) 100%)",
+    "frameBg": "linear-gradient(135deg, rgba(255, 255, 255, 0.95) 0%, rgba(219, 39, 119, 0.42) 52%, rgba(22, 163, 74, 0.38) 100%)",
+    "textColor": "#1f2319",
+    "borderColor": "rgba(31, 35, 25, 0.14)",
+    "innerBorder": "1px solid rgba(255, 255, 255, 0.80)",
+    "clearBackdrop": true,
+    "overlayRgb": "239, 248, 238",
+    "bgPosition": "center center",
+    "pureBg": "linear-gradient(225deg, #D0ECCE 0%, #E6EACB 50%, #F7E1CE 100%)",
+    "mesh": {
+      "base": "#e5e9cc",
+      "stops": [
+        {
+          "x": 0.2,
+          "y": 0.18,
+          "r": 0.62,
+          "color": "rgba(208, 236, 206, 0.88)"
+        },
+        {
+          "x": 0.54,
+          "y": 0.52,
+          "r": 0.58,
+          "color": "rgba(230, 234, 203, 0.78)"
+        },
+        {
+          "x": 0.82,
+          "y": 0.84,
+          "r": 0.64,
+          "color": "rgba(247, 225, 206, 0.88)"
+        }
+      ]
+    },
+    "wallpaper": "",
+    "unifiedGlass": true,
+    "sidebarBg": "rgba(255, 255, 255, 0.44)",
+    "sidebarHoverBg": "rgba(219, 39, 119, 0.11)",
+    "sidebarEnhanceText": false,
+    "headerBg": "rgba(255, 255, 255, 0.44)",
+    "headerBorder": "rgba(31, 35, 25, 0.1)",
+    "aiCardBg": "rgba(255, 255, 255, 0.76)",
+    "aiCardBorder": "rgba(31, 35, 25, 0.12)",
+    "btnBg": "rgba(255, 255, 255, 0.72)",
+    "inputGlassBg": "rgba(255, 255, 255, 0.64)",
+    "inputCardBg": "linear-gradient(150deg, rgba(255, 255, 255, 0.88) 0%, rgba(239, 248, 238, 0.92) 100%)",
+    "modalBg": "rgba(247, 252, 247, 0.96)",
+    "modalHeaderBg": "rgba(249, 250, 243, 0.94)",
+    "cardBg": "rgba(255, 255, 255, 0.82)",
+    "cardSelectedBg": "rgba(228, 244, 227, 0.88)",
+    "uiTextColor": "#1f2319",
+    "uiMutedColor": "#49503f",
+    "pillBg": "rgba(255, 255, 255, 0.82)",
+    "pillHoverBg": "rgba(255, 255, 255, 0.96)",
+    "pillTextColor": "#1f2319",
+    "pillBorder": "rgba(31, 35, 25, 0.14)"
+  },
+  "Sunrise": {
+    "concept": "Discord • Dusty Rose & Champagne Dawn • Light",
+    "isLight": true,
+    "primary": "#be185d",
+    "secondary": "#b45309",
+    "glow": "rgba(190, 24, 93, 0.18)",
+    "secondaryGlow": "rgba(180, 83, 9, 0.15)",
+    "rimTop": "rgba(255, 255, 255, 0.94)",
+    "rimBottom": "rgba(190, 24, 93, 0.28)",
+    "bg": "linear-gradient(148deg, rgba(255, 255, 255, 0.84) 0%, rgba(240, 226, 228, 0.90) 100%)",
+    "frameBg": "linear-gradient(135deg, rgba(255, 255, 255, 0.95) 0%, rgba(190, 24, 93, 0.42) 52%, rgba(180, 83, 9, 0.38) 100%)",
+    "textColor": "#2b191c",
+    "borderColor": "rgba(43, 25, 28, 0.14)",
+    "innerBorder": "1px solid rgba(255, 255, 255, 0.80)",
+    "clearBackdrop": true,
+    "overlayRgb": "240, 226, 228",
+    "bgPosition": "center center",
+    "pureBg": "linear-gradient(135deg, #D3ABB3 0%, #DEC5AB 50%, #D1C89A 100%)",
+    "mesh": {
+      "base": "#d9bfa9",
+      "stops": [
+        {
+          "x": 0.2,
+          "y": 0.18,
+          "r": 0.62,
+          "color": "rgba(211, 171, 179, 0.88)"
+        },
+        {
+          "x": 0.54,
+          "y": 0.52,
+          "r": 0.58,
+          "color": "rgba(222, 197, 171, 0.78)"
+        },
+        {
+          "x": 0.82,
+          "y": 0.84,
+          "r": 0.64,
+          "color": "rgba(209, 200, 154, 0.88)"
+        }
+      ]
+    },
+    "wallpaper": "",
+    "unifiedGlass": true,
+    "sidebarBg": "rgba(255, 255, 255, 0.44)",
+    "sidebarHoverBg": "rgba(190, 24, 93, 0.11)",
+    "sidebarEnhanceText": false,
+    "headerBg": "rgba(255, 255, 255, 0.44)",
+    "headerBorder": "rgba(43, 25, 28, 0.1)",
+    "aiCardBg": "rgba(255, 255, 255, 0.76)",
+    "aiCardBorder": "rgba(43, 25, 28, 0.12)",
+    "btnBg": "rgba(255, 255, 255, 0.72)",
+    "inputGlassBg": "rgba(255, 255, 255, 0.64)",
+    "inputCardBg": "linear-gradient(150deg, rgba(255, 255, 255, 0.88) 0%, rgba(240, 226, 228, 0.92) 100%)",
+    "modalBg": "rgba(248, 242, 243, 0.96)",
+    "modalHeaderBg": "rgba(247, 241, 235, 0.94)",
+    "cardBg": "rgba(255, 255, 255, 0.82)",
+    "cardSelectedBg": "rgba(229, 206, 211, 0.88)",
+    "uiTextColor": "#2b191c",
+    "uiMutedColor": "#573c40",
+    "pillBg": "rgba(255, 255, 255, 0.82)",
+    "pillHoverBg": "rgba(255, 255, 255, 0.96)",
+    "pillTextColor": "#2b191c",
+    "pillBorder": "rgba(43, 25, 28, 0.14)"
+  },
+  "Cotton Candy": {
+    "concept": "Discord • Blush Pink & Pastel Ice • Light",
+    "isLight": true,
+    "primary": "#db2777",
+    "secondary": "#7c3aed",
+    "glow": "rgba(219, 39, 119, 0.18)",
+    "secondaryGlow": "rgba(124, 58, 237, 0.15)",
+    "rimTop": "rgba(255, 255, 255, 0.94)",
+    "rimBottom": "rgba(219, 39, 119, 0.28)",
+    "bg": "linear-gradient(148deg, rgba(255, 255, 255, 0.84) 0%, rgba(251, 240, 244, 0.90) 100%)",
+    "frameBg": "linear-gradient(135deg, rgba(255, 255, 255, 0.95) 0%, rgba(219, 39, 119, 0.42) 52%, rgba(124, 58, 237, 0.38) 100%)",
+    "textColor": "#24152e",
+    "borderColor": "rgba(36, 21, 46, 0.14)",
+    "innerBorder": "1px solid rgba(255, 255, 255, 0.80)",
+    "clearBackdrop": true,
+    "overlayRgb": "251, 240, 244",
+    "bgPosition": "center center",
+    "pureBg": "linear-gradient(180deg, #F3D5DF 0%, #E7D9EB 50%, #DEDDF6 100%)",
+    "mesh": {
+      "base": "#e7d9eb",
+      "stops": [
+        {
+          "x": 0.2,
+          "y": 0.18,
+          "r": 0.62,
+          "color": "rgba(243, 213, 223, 0.88)"
+        },
+        {
+          "x": 0.54,
+          "y": 0.52,
+          "r": 0.58,
+          "color": "rgba(231, 217, 235, 0.78)"
+        },
+        {
+          "x": 0.82,
+          "y": 0.84,
+          "r": 0.64,
+          "color": "rgba(222, 221, 246, 0.88)"
+        }
+      ]
+    },
+    "wallpaper": "",
+    "unifiedGlass": true,
+    "sidebarBg": "rgba(255, 255, 255, 0.44)",
+    "sidebarHoverBg": "rgba(219, 39, 119, 0.11)",
+    "sidebarEnhanceText": false,
+    "headerBg": "rgba(255, 255, 255, 0.44)",
+    "headerBorder": "rgba(36, 21, 46, 0.1)",
+    "aiCardBg": "rgba(255, 255, 255, 0.76)",
+    "aiCardBorder": "rgba(36, 21, 46, 0.12)",
+    "btnBg": "rgba(255, 255, 255, 0.72)",
+    "inputGlassBg": "rgba(255, 255, 255, 0.64)",
+    "inputCardBg": "linear-gradient(150deg, rgba(255, 255, 255, 0.88) 0%, rgba(251, 240, 244, 0.92) 100%)",
+    "modalBg": "rgba(253, 248, 250, 0.96)",
+    "modalHeaderBg": "rgba(249, 246, 250, 0.94)",
+    "cardBg": "rgba(255, 255, 255, 0.82)",
+    "cardSelectedBg": "rgba(248, 231, 236, 0.88)",
+    "uiTextColor": "#24152e",
+    "uiMutedColor": "#4e395c",
+    "pillBg": "rgba(255, 255, 255, 0.82)",
+    "pillHoverBg": "rgba(255, 255, 255, 0.96)",
+    "pillTextColor": "#24152e",
+    "pillBorder": "rgba(36, 21, 46, 0.14)"
+  },
+  "Lofi Vibes": {
+    "concept": "Discord • Sky Mist & Pastel Mint • Light",
+    "isLight": true,
+    "primary": "#0284c7",
+    "secondary": "#10b981",
+    "glow": "rgba(2, 132, 199, 0.18)",
+    "secondaryGlow": "rgba(16, 185, 129, 0.15)",
+    "rimTop": "rgba(255, 255, 255, 0.94)",
+    "rimBottom": "rgba(2, 132, 199, 0.28)",
+    "bg": "linear-gradient(148deg, rgba(255, 255, 255, 0.84) 0%, rgba(239, 247, 252, 0.90) 100%)",
+    "frameBg": "linear-gradient(135deg, rgba(255, 255, 255, 0.95) 0%, rgba(2, 132, 199, 0.42) 52%, rgba(16, 185, 129, 0.38) 100%)",
+    "textColor": "#0e242b",
+    "borderColor": "rgba(14, 36, 43, 0.14)",
+    "innerBorder": "1px solid rgba(255, 255, 255, 0.80)",
+    "clearBackdrop": true,
+    "overlayRgb": "239, 247, 252",
+    "bgPosition": "center center",
+    "pureBg": "linear-gradient(180deg, #D0E9F6 0%, #D3F0E5 50%, #DCEFD6 100%)",
+    "mesh": {
+      "base": "#d3eee4",
+      "stops": [
+        {
+          "x": 0.2,
+          "y": 0.18,
+          "r": 0.62,
+          "color": "rgba(208, 233, 246, 0.88)"
+        },
+        {
+          "x": 0.54,
+          "y": 0.52,
+          "r": 0.58,
+          "color": "rgba(211, 240, 229, 0.78)"
+        },
+        {
+          "x": 0.82,
+          "y": 0.84,
+          "r": 0.64,
+          "color": "rgba(220, 239, 214, 0.88)"
+        }
+      ]
+    },
+    "wallpaper": "",
+    "unifiedGlass": true,
+    "sidebarBg": "rgba(255, 255, 255, 0.44)",
+    "sidebarHoverBg": "rgba(2, 132, 199, 0.11)",
+    "sidebarEnhanceText": false,
+    "headerBg": "rgba(255, 255, 255, 0.44)",
+    "headerBorder": "rgba(14, 36, 43, 0.1)",
+    "aiCardBg": "rgba(255, 255, 255, 0.76)",
+    "aiCardBorder": "rgba(14, 36, 43, 0.12)",
+    "btnBg": "rgba(255, 255, 255, 0.72)",
+    "inputGlassBg": "rgba(255, 255, 255, 0.64)",
+    "inputCardBg": "linear-gradient(150deg, rgba(255, 255, 255, 0.88) 0%, rgba(239, 247, 252, 0.92) 100%)",
+    "modalBg": "rgba(247, 251, 254, 0.96)",
+    "modalHeaderBg": "rgba(244, 251, 249, 0.94)",
+    "cardBg": "rgba(255, 255, 255, 0.82)",
+    "cardSelectedBg": "rgba(228, 242, 250, 0.88)",
+    "uiTextColor": "#0e242b",
+    "uiMutedColor": "#31535c",
+    "pillBg": "rgba(255, 255, 255, 0.82)",
+    "pillHoverBg": "rgba(255, 255, 255, 0.96)",
+    "pillTextColor": "#0e242b",
+    "pillBorder": "rgba(14, 36, 43, 0.14)"
+  },
+  "Desert Khaki": {
+    "concept": "Discord • Warm Parchment & Sand • Light",
+    "isLight": true,
+    "primary": "#a16207",
+    "secondary": "#9a3412",
+    "glow": "rgba(161, 98, 7, 0.18)",
+    "secondaryGlow": "rgba(154, 52, 18, 0.15)",
+    "rimTop": "rgba(255, 255, 255, 0.94)",
+    "rimBottom": "rgba(161, 98, 7, 0.28)",
+    "bg": "linear-gradient(148deg, rgba(255, 255, 255, 0.84) 0%, rgba(249, 247, 238, 0.90) 100%)",
+    "frameBg": "linear-gradient(135deg, rgba(255, 255, 255, 0.95) 0%, rgba(161, 98, 7, 0.42) 52%, rgba(154, 52, 18, 0.38) 100%)",
+    "textColor": "#292112",
+    "borderColor": "rgba(41, 33, 18, 0.14)",
+    "innerBorder": "1px solid rgba(255, 255, 255, 0.80)",
+    "clearBackdrop": true,
+    "overlayRgb": "249, 247, 238",
+    "bgPosition": "center center",
+    "pureBg": "linear-gradient(145deg, #EEE9CE 0%, #F0E9DE 50%, #E5DCBC 100%)",
+    "mesh": {
+      "base": "#ede7d0",
+      "stops": [
+        {
+          "x": 0.2,
+          "y": 0.18,
+          "r": 0.62,
+          "color": "rgba(238, 233, 206, 0.88)"
+        },
+        {
+          "x": 0.54,
+          "y": 0.52,
+          "r": 0.58,
+          "color": "rgba(240, 233, 222, 0.78)"
+        },
+        {
+          "x": 0.82,
+          "y": 0.84,
+          "r": 0.64,
+          "color": "rgba(229, 220, 188, 0.88)"
+        }
+      ]
+    },
+    "wallpaper": "",
+    "unifiedGlass": true,
+    "sidebarBg": "rgba(255, 255, 255, 0.44)",
+    "sidebarHoverBg": "rgba(161, 98, 7, 0.11)",
+    "sidebarEnhanceText": false,
+    "headerBg": "rgba(255, 255, 255, 0.44)",
+    "headerBorder": "rgba(41, 33, 18, 0.1)",
+    "aiCardBg": "rgba(255, 255, 255, 0.76)",
+    "aiCardBorder": "rgba(41, 33, 18, 0.12)",
+    "btnBg": "rgba(255, 255, 255, 0.72)",
+    "inputGlassBg": "rgba(255, 255, 255, 0.64)",
+    "inputCardBg": "linear-gradient(150deg, rgba(255, 255, 255, 0.88) 0%, rgba(249, 247, 238, 0.92) 100%)",
+    "modalBg": "rgba(252, 251, 247, 0.96)",
+    "modalHeaderBg": "rgba(251, 250, 247, 0.94)",
+    "cardBg": "rgba(255, 255, 255, 0.82)",
+    "cardSelectedBg": "rgba(245, 242, 227, 0.88)",
+    "uiTextColor": "#292112",
+    "uiMutedColor": "#574a34",
+    "pillBg": "rgba(255, 255, 255, 0.82)",
+    "pillHoverBg": "rgba(255, 255, 255, 0.96)",
+    "pillTextColor": "#292112",
+    "pillBorder": "rgba(41, 33, 18, 0.14)"
+  },
+  "Sunset": {
+    "concept": "Discord • Twilight Violet & Burnt Copper • Dark",
+    "isLight": false,
+    "primary": "#f59e0b",
+    "secondary": "#c084fc",
+    "glow": "rgba(245, 158, 11, 0.26)",
+    "secondaryGlow": "rgba(192, 132, 252, 0.22)",
+    "rimTop": "rgba(255, 255, 255, 0.40)",
+    "rimBottom": "rgba(245, 158, 11, 0.36)",
+    "bg": "linear-gradient(148deg, rgba(33, 20, 50, 0.78) 0%, rgba(24, 15, 38, 0.90) 100%)",
+    "frameBg": "linear-gradient(135deg, rgba(255, 255, 255, 0.42) 0%, rgba(245, 158, 11, 0.5) 48%, rgba(192, 132, 252, 0.48) 100%)",
+    "textColor": "#f8fafc",
+    "borderColor": "rgba(245, 158, 11, 0.28)",
+    "innerBorder": "1px solid rgba(255, 255, 255, 0.12)",
+    "clearBackdrop": true,
+    "overlayRgb": "24, 15, 38",
+    "bgPosition": "center center",
+    "pureBg": "linear-gradient(135deg, #39206F 0%, #7A4653 52%, #B0663C 100%)",
+    "mesh": {
+      "base": "#331c4c",
+      "stops": [
+        {
+          "x": 0.18,
+          "y": 0.2,
+          "r": 0.62,
+          "color": "rgba(57, 32, 111, 0.85)"
+        },
+        {
+          "x": 0.52,
+          "y": 0.52,
+          "r": 0.56,
+          "color": "rgba(122, 70, 83, 0.72)"
+        },
+        {
+          "x": 0.84,
+          "y": 0.82,
+          "r": 0.62,
+          "color": "rgba(176, 102, 60, 0.85)"
+        }
+      ]
+    },
+    "wallpaper": "",
+    "unifiedGlass": true,
+    "sidebarBg": "rgba(24, 15, 38, 0.30)",
+    "sidebarHoverBg": "rgba(245, 158, 11, 0.15)",
+    "sidebarEnhanceText": true,
+    "headerBg": "rgba(24, 15, 38, 0.30)",
+    "headerBorder": "rgba(255, 255, 255, 0.12)",
+    "aiCardBg": "rgba(24, 15, 38, 0.64)",
+    "aiCardBorder": "rgba(245, 158, 11, 0.2)",
+    "btnBg": "rgba(33, 20, 50, 0.58)",
+    "inputGlassBg": "rgba(24, 15, 38, 0.50)",
+    "inputCardBg": "linear-gradient(150deg, rgba(33, 20, 50, 0.82) 0%, rgba(24, 15, 38, 0.90) 100%)",
+    "modalBg": "rgba(24, 15, 38, 0.95)",
+    "modalHeaderBg": "rgba(33, 20, 50, 0.92)",
+    "cardBg": "rgba(33, 20, 50, 0.74)",
+    "cardSelectedBg": "rgba(152, 91, 66, 0.72)"
+  },
+  "Chroma Glow": {
+    "concept": "Discord • Ultraviolet Prism & Cobalt • Dark",
+    "isLight": false,
+    "primary": "#c084fc",
+    "secondary": "#38bdf8",
+    "glow": "rgba(192, 132, 252, 0.26)",
+    "secondaryGlow": "rgba(56, 189, 248, 0.22)",
+    "rimTop": "rgba(255, 255, 255, 0.40)",
+    "rimBottom": "rgba(192, 132, 252, 0.36)",
+    "bg": "linear-gradient(148deg, rgba(26, 15, 65, 0.78) 0%, rgba(19, 12, 49, 0.90) 100%)",
+    "frameBg": "linear-gradient(135deg, rgba(255, 255, 255, 0.42) 0%, rgba(192, 132, 252, 0.5) 48%, rgba(56, 189, 248, 0.48) 100%)",
+    "textColor": "#f8fafc",
+    "borderColor": "rgba(192, 132, 252, 0.28)",
+    "innerBorder": "1px solid rgba(255, 255, 255, 0.12)",
+    "clearBackdrop": true,
+    "overlayRgb": "19, 12, 49",
+    "bgPosition": "center center",
+    "pureBg": "linear-gradient(135deg, #3718B0 0%, #7E2FB5 52%, #1C70B4 100%)",
+    "mesh": {
+      "base": "#271466",
+      "stops": [
+        {
+          "x": 0.16,
+          "y": 0.18,
+          "r": 0.58,
+          "color": "rgba(55, 24, 176, 0.88)"
+        },
+        {
+          "x": 0.48,
+          "y": 0.48,
+          "r": 0.56,
+          "color": "rgba(126, 47, 181, 0.82)"
+        },
+        {
+          "x": 0.84,
+          "y": 0.82,
+          "r": 0.6,
+          "color": "rgba(28, 112, 180, 0.86)"
+        }
+      ]
+    },
+    "wallpaper": "",
+    "unifiedGlass": true,
+    "sidebarBg": "rgba(19, 12, 49, 0.30)",
+    "sidebarHoverBg": "rgba(192, 132, 252, 0.15)",
+    "sidebarEnhanceText": true,
+    "headerBg": "rgba(19, 12, 49, 0.30)",
+    "headerBorder": "rgba(255, 255, 255, 0.12)",
+    "aiCardBg": "rgba(19, 12, 49, 0.64)",
+    "aiCardBorder": "rgba(192, 132, 252, 0.2)",
+    "btnBg": "rgba(26, 15, 65, 0.58)",
+    "inputGlassBg": "rgba(19, 12, 49, 0.50)",
+    "inputCardBg": "linear-gradient(150deg, rgba(26, 15, 65, 0.82) 0%, rgba(19, 12, 49, 0.90) 100%)",
+    "modalBg": "rgba(19, 12, 49, 0.95)",
+    "modalHeaderBg": "rgba(26, 15, 65, 0.92)",
+    "cardBg": "rgba(26, 15, 65, 0.74)",
+    "cardSelectedBg": "rgba(142, 67, 198, 0.72)"
+  },
+  "Forest": {
+    "concept": "Discord • Deep Pine & Sunlit Moss • Dark",
+    "isLight": false,
+    "primary": "#4ade80",
+    "secondary": "#d9c05b",
+    "glow": "rgba(74, 222, 128, 0.26)",
+    "secondaryGlow": "rgba(217, 192, 91, 0.22)",
+    "rimTop": "rgba(255, 255, 255, 0.40)",
+    "rimBottom": "rgba(74, 222, 128, 0.36)",
+    "bg": "linear-gradient(148deg, rgba(17, 27, 23, 0.78) 0%, rgba(13, 20, 18, 0.90) 100%)",
+    "frameBg": "linear-gradient(135deg, rgba(255, 255, 255, 0.42) 0%, rgba(74, 222, 128, 0.5) 48%, rgba(217, 192, 91, 0.48) 100%)",
+    "textColor": "#f8fafc",
+    "borderColor": "rgba(74, 222, 128, 0.28)",
+    "innerBorder": "1px solid rgba(255, 255, 255, 0.12)",
+    "clearBackdrop": true,
+    "overlayRgb": "13, 20, 18",
+    "bgPosition": "center center",
+    "pureBg": "linear-gradient(145deg, #1D3223 0%, #3A422C 52%, #6B6C41 100%)",
+    "mesh": {
+      "base": "#18281d",
+      "stops": [
+        {
+          "x": 0.18,
+          "y": 0.2,
+          "r": 0.62,
+          "color": "rgba(29, 50, 35, 0.85)"
+        },
+        {
+          "x": 0.52,
+          "y": 0.52,
+          "r": 0.56,
+          "color": "rgba(58, 66, 44, 0.72)"
+        },
+        {
+          "x": 0.84,
+          "y": 0.82,
+          "r": 0.62,
+          "color": "rgba(107, 108, 65, 0.85)"
+        }
+      ]
+    },
+    "wallpaper": "",
+    "unifiedGlass": true,
+    "sidebarBg": "rgba(13, 20, 18, 0.30)",
+    "sidebarHoverBg": "rgba(74, 222, 128, 0.15)",
+    "sidebarEnhanceText": true,
+    "headerBg": "rgba(13, 20, 18, 0.30)",
+    "headerBorder": "rgba(255, 255, 255, 0.12)",
+    "aiCardBg": "rgba(13, 20, 18, 0.64)",
+    "aiCardBorder": "rgba(74, 222, 128, 0.2)",
+    "btnBg": "rgba(17, 27, 23, 0.58)",
+    "inputGlassBg": "rgba(13, 20, 18, 0.50)",
+    "inputCardBg": "linear-gradient(150deg, rgba(17, 27, 23, 0.82) 0%, rgba(13, 20, 18, 0.90) 100%)",
+    "modalBg": "rgba(13, 20, 18, 0.95)",
+    "modalHeaderBg": "rgba(17, 27, 23, 0.92)",
+    "cardBg": "rgba(17, 27, 23, 0.74)",
+    "cardSelectedBg": "rgba(62, 103, 64, 0.72)"
+  },
+  "Crimson": {
+    "concept": "Discord • Blood Crimson & Obsidian • Dark",
+    "isLight": false,
+    "primary": "#f43f5e",
+    "secondary": "#ef4444",
+    "glow": "rgba(244, 63, 94, 0.26)",
+    "secondaryGlow": "rgba(239, 68, 68, 0.22)",
+    "rimTop": "rgba(255, 255, 255, 0.40)",
+    "rimBottom": "rgba(244, 63, 94, 0.36)",
+    "bg": "linear-gradient(148deg, rgba(23, 6, 9, 0.78) 0%, rgba(17, 5, 7, 0.90) 100%)",
+    "frameBg": "linear-gradient(135deg, rgba(255, 255, 255, 0.42) 0%, rgba(244, 63, 94, 0.5) 48%, rgba(239, 68, 68, 0.48) 100%)",
+    "textColor": "#f8fafc",
+    "borderColor": "rgba(244, 63, 94, 0.28)",
+    "innerBorder": "1px solid rgba(255, 255, 255, 0.12)",
+    "clearBackdrop": true,
+    "overlayRgb": "17, 5, 7",
+    "bgPosition": "center center",
+    "pureBg": "linear-gradient(45deg, #670707 0%, #2E0202 52%, #050102 100%)",
+    "mesh": {
+      "base": "#210304",
+      "stops": [
+        {
+          "x": 0.14,
+          "y": 0.86,
+          "r": 0.68,
+          "color": "rgba(130, 12, 16, 0.88)"
+        },
+        {
+          "x": 0.42,
+          "y": 0.55,
+          "r": 0.54,
+          "color": "rgba(67, 4, 4, 0.72)"
+        },
+        {
+          "x": 0.85,
+          "y": 0.15,
+          "r": 0.5,
+          "color": "rgba(4, 2, 3, 0.90)"
+        }
+      ]
+    },
+    "wallpaper": "",
+    "unifiedGlass": true,
+    "sidebarBg": "rgba(17, 5, 7, 0.30)",
+    "sidebarHoverBg": "rgba(244, 63, 94, 0.15)",
+    "sidebarEnhanceText": true,
+    "headerBg": "rgba(17, 5, 7, 0.30)",
+    "headerBorder": "rgba(255, 255, 255, 0.12)",
+    "aiCardBg": "rgba(17, 5, 7, 0.64)",
+    "aiCardBorder": "rgba(244, 63, 94, 0.2)",
+    "btnBg": "rgba(23, 6, 9, 0.58)",
+    "inputGlassBg": "rgba(17, 5, 7, 0.50)",
+    "inputCardBg": "linear-gradient(150deg, rgba(23, 6, 9, 0.82) 0%, rgba(17, 5, 7, 0.90) 100%)",
+    "modalBg": "rgba(17, 5, 7, 0.95)",
+    "modalHeaderBg": "rgba(23, 6, 9, 0.92)",
+    "cardBg": "rgba(23, 6, 9, 0.74)",
+    "cardSelectedBg": "rgba(94, 17, 24, 0.72)"
+  },
+  "Midnight Blurple": {
+    "concept": "Discord • Royal Blurple & Deep Void • Dark",
+    "isLight": false,
+    "primary": "#818cf8",
+    "secondary": "#5865f2",
+    "glow": "rgba(129, 140, 248, 0.26)",
+    "secondaryGlow": "rgba(88, 101, 242, 0.22)",
+    "rimTop": "rgba(255, 255, 255, 0.40)",
+    "rimBottom": "rgba(129, 140, 248, 0.36)",
+    "bg": "linear-gradient(148deg, rgba(16, 12, 38, 0.78) 0%, rgba(12, 10, 28, 0.90) 100%)",
+    "frameBg": "linear-gradient(135deg, rgba(255, 255, 255, 0.42) 0%, rgba(129, 140, 248, 0.5) 48%, rgba(88, 101, 242, 0.48) 100%)",
+    "textColor": "#f8fafc",
+    "borderColor": "rgba(129, 140, 248, 0.28)",
+    "innerBorder": "1px solid rgba(255, 255, 255, 0.12)",
+    "clearBackdrop": true,
+    "overlayRgb": "12, 10, 28",
+    "bgPosition": "center center",
+    "pureBg": "linear-gradient(45deg, #372D83 0%, #1B1243 52%, #0D0620 100%)",
+    "mesh": {
+      "base": "#160f36",
+      "stops": [
+        {
+          "x": 0.16,
+          "y": 0.84,
+          "r": 0.66,
+          "color": "rgba(55, 45, 131, 0.90)"
+        },
+        {
+          "x": 0.5,
+          "y": 0.5,
+          "r": 0.56,
+          "color": "rgba(27, 18, 67, 0.78)"
+        },
+        {
+          "x": 0.84,
+          "y": 0.18,
+          "r": 0.52,
+          "color": "rgba(13, 6, 32, 0.88)"
+        }
+      ]
+    },
+    "wallpaper": "",
+    "unifiedGlass": true,
+    "sidebarBg": "rgba(12, 10, 28, 0.30)",
+    "sidebarHoverBg": "rgba(129, 140, 248, 0.15)",
+    "sidebarEnhanceText": true,
+    "headerBg": "rgba(12, 10, 28, 0.30)",
+    "headerBorder": "rgba(255, 255, 255, 0.12)",
+    "aiCardBg": "rgba(12, 10, 28, 0.64)",
+    "aiCardBorder": "rgba(129, 140, 248, 0.2)",
+    "btnBg": "rgba(16, 12, 38, 0.58)",
+    "inputGlassBg": "rgba(12, 10, 28, 0.50)",
+    "inputCardBg": "linear-gradient(150deg, rgba(16, 12, 38, 0.82) 0%, rgba(12, 10, 28, 0.90) 100%)",
+    "modalBg": "rgba(12, 10, 28, 0.95)",
+    "modalHeaderBg": "rgba(16, 12, 38, 0.92)",
+    "cardBg": "rgba(16, 12, 38, 0.74)",
+    "cardSelectedBg": "rgba(51, 47, 110, 0.72)"
+  },
+  "Mars": {
+    "concept": "Discord • Terracotta Dust & Deep Maroon • Dark",
+    "isLight": false,
+    "primary": "#fb923c",
+    "secondary": "#f87171",
+    "glow": "rgba(251, 146, 60, 0.26)",
+    "secondaryGlow": "rgba(248, 113, 113, 0.22)",
+    "rimTop": "rgba(255, 255, 255, 0.40)",
+    "rimBottom": "rgba(251, 146, 60, 0.36)",
+    "bg": "linear-gradient(148deg, rgba(43, 24, 25, 0.78) 0%, rgba(32, 18, 19, 0.90) 100%)",
+    "frameBg": "linear-gradient(135deg, rgba(255, 255, 255, 0.42) 0%, rgba(251, 146, 60, 0.5) 48%, rgba(248, 113, 113, 0.48) 100%)",
+    "textColor": "#f8fafc",
+    "borderColor": "rgba(251, 146, 60, 0.28)",
+    "innerBorder": "1px solid rgba(255, 255, 255, 0.12)",
+    "clearBackdrop": true,
+    "overlayRgb": "32, 18, 19",
+    "bgPosition": "center center",
+    "pureBg": "linear-gradient(165deg, #6E3F33 0%, #703A34 52%, #502424 100%)",
+    "mesh": {
+      "base": "#452220",
+      "stops": [
+        {
+          "x": 0.18,
+          "y": 0.2,
+          "r": 0.62,
+          "color": "rgba(110, 63, 51, 0.85)"
+        },
+        {
+          "x": 0.52,
+          "y": 0.52,
+          "r": 0.56,
+          "color": "rgba(112, 58, 52, 0.72)"
+        },
+        {
+          "x": 0.84,
+          "y": 0.82,
+          "r": 0.62,
+          "color": "rgba(80, 36, 36, 0.85)"
+        }
+      ]
+    },
+    "wallpaper": "",
+    "unifiedGlass": true,
+    "sidebarBg": "rgba(32, 18, 19, 0.30)",
+    "sidebarHoverBg": "rgba(251, 146, 60, 0.15)",
+    "sidebarEnhanceText": true,
+    "headerBg": "rgba(32, 18, 19, 0.30)",
+    "headerBorder": "rgba(255, 255, 255, 0.12)",
+    "aiCardBg": "rgba(32, 18, 19, 0.64)",
+    "aiCardBorder": "rgba(251, 146, 60, 0.2)",
+    "btnBg": "rgba(43, 24, 25, 0.58)",
+    "inputGlassBg": "rgba(32, 18, 19, 0.50)",
+    "inputCardBg": "linear-gradient(150deg, rgba(43, 24, 25, 0.82) 0%, rgba(32, 18, 19, 0.90) 100%)",
+    "modalBg": "rgba(32, 18, 19, 0.95)",
+    "modalHeaderBg": "rgba(43, 24, 25, 0.92)",
+    "cardBg": "rgba(43, 24, 25, 0.74)",
+    "cardSelectedBg": "rgba(145, 79, 54, 0.72)"
+  },
+  "Dusk": {
+    "concept": "Discord • Plum Dusk & Slate Twilight • Dark",
+    "isLight": false,
+    "primary": "#c4b5fd",
+    "secondary": "#93c5fd",
+    "glow": "rgba(196, 181, 253, 0.26)",
+    "secondaryGlow": "rgba(147, 197, 253, 0.22)",
+    "rimTop": "rgba(255, 255, 255, 0.40)",
+    "rimBottom": "rgba(196, 181, 253, 0.36)",
+    "bg": "linear-gradient(148deg, rgba(38, 36, 50, 0.78) 0%, rgba(28, 27, 38, 0.90) 100%)",
+    "frameBg": "linear-gradient(135deg, rgba(255, 255, 255, 0.42) 0%, rgba(196, 181, 253, 0.5) 48%, rgba(147, 197, 253, 0.48) 100%)",
+    "textColor": "#f8fafc",
+    "borderColor": "rgba(196, 181, 253, 0.28)",
+    "innerBorder": "1px solid rgba(255, 255, 255, 0.12)",
+    "clearBackdrop": true,
+    "overlayRgb": "28, 27, 38",
+    "bgPosition": "center center",
+    "pureBg": "linear-gradient(180deg, #564A60 0%, #63627F 52%, #707B9D 100%)",
+    "mesh": {
+      "base": "#3c374c",
+      "stops": [
+        {
+          "x": 0.18,
+          "y": 0.2,
+          "r": 0.62,
+          "color": "rgba(86, 74, 96, 0.85)"
+        },
+        {
+          "x": 0.52,
+          "y": 0.52,
+          "r": 0.56,
+          "color": "rgba(99, 98, 127, 0.72)"
+        },
+        {
+          "x": 0.84,
+          "y": 0.82,
+          "r": 0.62,
+          "color": "rgba(112, 123, 157, 0.85)"
+        }
+      ]
+    },
+    "wallpaper": "",
+    "unifiedGlass": true,
+    "sidebarBg": "rgba(28, 27, 38, 0.30)",
+    "sidebarHoverBg": "rgba(196, 181, 253, 0.15)",
+    "sidebarEnhanceText": true,
+    "headerBg": "rgba(28, 27, 38, 0.30)",
+    "headerBorder": "rgba(255, 255, 255, 0.12)",
+    "aiCardBg": "rgba(28, 27, 38, 0.64)",
+    "aiCardBorder": "rgba(196, 181, 253, 0.2)",
+    "btnBg": "rgba(38, 36, 50, 0.58)",
+    "inputGlassBg": "rgba(28, 27, 38, 0.50)",
+    "inputCardBg": "linear-gradient(150deg, rgba(38, 36, 50, 0.82) 0%, rgba(28, 27, 38, 0.90) 100%)",
+    "modalBg": "rgba(28, 27, 38, 0.95)",
+    "modalHeaderBg": "rgba(38, 36, 50, 0.92)",
+    "cardBg": "rgba(38, 36, 50, 0.74)",
+    "cardSelectedBg": "rgba(122, 118, 157, 0.72)"
+  },
+  "Under The Sea": {
+    "concept": "Discord • Deep Kelp & Abyssal Teal • Dark",
+    "isLight": false,
+    "primary": "#2dd4bf",
+    "secondary": "#34d399",
+    "glow": "rgba(45, 212, 191, 0.26)",
+    "secondaryGlow": "rgba(52, 211, 153, 0.22)",
+    "rimTop": "rgba(255, 255, 255, 0.40)",
+    "rimBottom": "rgba(45, 212, 191, 0.36)",
+    "bg": "linear-gradient(148deg, rgba(24, 37, 36, 0.78) 0%, rgba(18, 28, 28, 0.90) 100%)",
+    "frameBg": "linear-gradient(135deg, rgba(255, 255, 255, 0.42) 0%, rgba(45, 212, 191, 0.5) 48%, rgba(52, 211, 153, 0.48) 100%)",
+    "textColor": "#f8fafc",
+    "borderColor": "rgba(45, 212, 191, 0.28)",
+    "innerBorder": "1px solid rgba(255, 255, 255, 0.12)",
+    "clearBackdrop": true,
+    "overlayRgb": "18, 28, 28",
+    "bgPosition": "center center",
+    "pureBg": "linear-gradient(155deg, #3B5446 0%, #3A5B50 52%, #2E4A45 100%)",
+    "mesh": {
+      "base": "#243a34",
+      "stops": [
+        {
+          "x": 0.18,
+          "y": 0.2,
+          "r": 0.62,
+          "color": "rgba(59, 84, 70, 0.85)"
+        },
+        {
+          "x": 0.52,
+          "y": 0.52,
+          "r": 0.56,
+          "color": "rgba(58, 91, 80, 0.72)"
+        },
+        {
+          "x": 0.84,
+          "y": 0.82,
+          "r": 0.62,
+          "color": "rgba(46, 74, 69, 0.85)"
+        }
+      ]
+    },
+    "wallpaper": "",
+    "unifiedGlass": true,
+    "sidebarBg": "rgba(18, 28, 28, 0.30)",
+    "sidebarHoverBg": "rgba(45, 212, 191, 0.15)",
+    "sidebarEnhanceText": true,
+    "headerBg": "rgba(18, 28, 28, 0.30)",
+    "headerBorder": "rgba(255, 255, 255, 0.12)",
+    "aiCardBg": "rgba(18, 28, 28, 0.64)",
+    "aiCardBorder": "rgba(45, 212, 191, 0.2)",
+    "btnBg": "rgba(24, 37, 36, 0.58)",
+    "inputGlassBg": "rgba(18, 28, 28, 0.50)",
+    "inputCardBg": "linear-gradient(150deg, rgba(24, 37, 36, 0.82) 0%, rgba(18, 28, 28, 0.90) 100%)",
+    "modalBg": "rgba(18, 28, 28, 0.95)",
+    "modalHeaderBg": "rgba(24, 37, 36, 0.92)",
+    "cardBg": "rgba(24, 37, 36, 0.74)",
+    "cardSelectedBg": "rgba(55, 120, 107, 0.72)"
+  },
+  "Retro Storm": {
+    "concept": "Discord • Storm Indigo & Ocean Slate • Dark",
+    "isLight": false,
+    "primary": "#60a5fa",
+    "secondary": "#a78bfa",
+    "glow": "rgba(96, 165, 250, 0.26)",
+    "secondaryGlow": "rgba(167, 139, 250, 0.22)",
+    "rimTop": "rgba(255, 255, 255, 0.40)",
+    "rimBottom": "rgba(96, 165, 250, 0.36)",
+    "bg": "linear-gradient(148deg, rgba(29, 33, 57, 0.78) 0%, rgba(21, 25, 43, 0.90) 100%)",
+    "frameBg": "linear-gradient(135deg, rgba(255, 255, 255, 0.42) 0%, rgba(96, 165, 250, 0.5) 48%, rgba(167, 139, 250, 0.48) 100%)",
+    "textColor": "#f8fafc",
+    "borderColor": "rgba(96, 165, 250, 0.28)",
+    "innerBorder": "1px solid rgba(255, 255, 255, 0.12)",
+    "clearBackdrop": true,
+    "overlayRgb": "21, 25, 43",
+    "bgPosition": "center center",
+    "pureBg": "linear-gradient(135deg, #42497B 0%, #45477B 52%, #2F6481 100%)",
+    "mesh": {
+      "base": "#2c3358",
+      "stops": [
+        {
+          "x": 0.18,
+          "y": 0.2,
+          "r": 0.62,
+          "color": "rgba(66, 73, 123, 0.85)"
+        },
+        {
+          "x": 0.52,
+          "y": 0.52,
+          "r": 0.56,
+          "color": "rgba(69, 71, 123, 0.72)"
+        },
+        {
+          "x": 0.84,
+          "y": 0.82,
+          "r": 0.62,
+          "color": "rgba(47, 100, 129, 0.85)"
+        }
+      ]
+    },
+    "wallpaper": "",
+    "unifiedGlass": true,
+    "sidebarBg": "rgba(21, 25, 43, 0.30)",
+    "sidebarHoverBg": "rgba(96, 165, 250, 0.15)",
+    "sidebarEnhanceText": true,
+    "headerBg": "rgba(21, 25, 43, 0.30)",
+    "headerBorder": "rgba(255, 255, 255, 0.12)",
+    "aiCardBg": "rgba(21, 25, 43, 0.64)",
+    "aiCardBorder": "rgba(96, 165, 250, 0.2)",
+    "btnBg": "rgba(29, 33, 57, 0.58)",
+    "inputGlassBg": "rgba(21, 25, 43, 0.50)",
+    "inputCardBg": "linear-gradient(150deg, rgba(29, 33, 57, 0.82) 0%, rgba(21, 25, 43, 0.90) 100%)",
+    "modalBg": "rgba(21, 25, 43, 0.95)",
+    "modalHeaderBg": "rgba(29, 33, 57, 0.92)",
+    "cardBg": "rgba(29, 33, 57, 0.74)",
+    "cardSelectedBg": "rgba(75, 94, 153, 0.72)"
+  },
+  "Neon Nights": {
+    "concept": "Discord • Cyber Teal & Neon Orchid • Dark",
+    "isLight": false,
+    "primary": "#22d3ee",
+    "secondary": "#e879f9",
+    "glow": "rgba(34, 211, 238, 0.26)",
+    "secondaryGlow": "rgba(232, 121, 249, 0.22)",
+    "rimTop": "rgba(255, 255, 255, 0.40)",
+    "rimBottom": "rgba(34, 211, 238, 0.36)",
+    "bg": "linear-gradient(148deg, rgba(36, 27, 59, 0.78) 0%, rgba(27, 20, 44, 0.90) 100%)",
+    "frameBg": "linear-gradient(135deg, rgba(255, 255, 255, 0.42) 0%, rgba(34, 211, 238, 0.5) 48%, rgba(232, 121, 249, 0.48) 100%)",
+    "textColor": "#f8fafc",
+    "borderColor": "rgba(34, 211, 238, 0.28)",
+    "innerBorder": "1px solid rgba(255, 255, 255, 0.12)",
+    "clearBackdrop": true,
+    "overlayRgb": "27, 20, 44",
+    "bgPosition": "center center",
+    "pureBg": "linear-gradient(180deg, #2F6A89 0%, #654C94 52%, #7C3C87 100%)",
+    "mesh": {
+      "base": "#39285a",
+      "stops": [
+        {
+          "x": 0.18,
+          "y": 0.2,
+          "r": 0.62,
+          "color": "rgba(47, 106, 137, 0.85)"
+        },
+        {
+          "x": 0.52,
+          "y": 0.52,
+          "r": 0.56,
+          "color": "rgba(101, 76, 148, 0.72)"
+        },
+        {
+          "x": 0.84,
+          "y": 0.82,
+          "r": 0.62,
+          "color": "rgba(124, 60, 135, 0.85)"
+        }
+      ]
+    },
+    "wallpaper": "",
+    "unifiedGlass": true,
+    "sidebarBg": "rgba(27, 20, 44, 0.30)",
+    "sidebarHoverBg": "rgba(34, 211, 238, 0.15)",
+    "sidebarEnhanceText": true,
+    "headerBg": "rgba(27, 20, 44, 0.30)",
+    "headerBorder": "rgba(255, 255, 255, 0.12)",
+    "aiCardBg": "rgba(27, 20, 44, 0.64)",
+    "aiCardBorder": "rgba(34, 211, 238, 0.2)",
+    "btnBg": "rgba(36, 27, 59, 0.58)",
+    "inputGlassBg": "rgba(27, 20, 44, 0.50)",
+    "inputCardBg": "linear-gradient(150deg, rgba(36, 27, 59, 0.82) 0%, rgba(27, 20, 44, 0.90) 100%)",
+    "modalBg": "rgba(27, 20, 44, 0.95)",
+    "modalHeaderBg": "rgba(36, 27, 59, 0.92)",
+    "cardBg": "rgba(36, 27, 59, 0.74)",
+    "cardSelectedBg": "rgba(85, 108, 170, 0.72)"
+  },
+  "Strawberry Lemonade": {
+    "concept": "Discord • Berry Magenta & Honey Gold • Dark",
+    "isLight": false,
+    "primary": "#fb7185",
+    "secondary": "#fbbf24",
+    "glow": "rgba(251, 113, 133, 0.26)",
+    "secondaryGlow": "rgba(251, 191, 36, 0.22)",
+    "rimTop": "rgba(255, 255, 255, 0.40)",
+    "rimBottom": "rgba(251, 113, 133, 0.36)",
+    "bg": "linear-gradient(148deg, rgba(55, 22, 31, 0.78) 0%, rgba(40, 17, 23, 0.90) 100%)",
+    "frameBg": "linear-gradient(135deg, rgba(255, 255, 255, 0.42) 0%, rgba(251, 113, 133, 0.5) 48%, rgba(251, 191, 36, 0.48) 100%)",
+    "textColor": "#f8fafc",
+    "borderColor": "rgba(251, 113, 133, 0.28)",
+    "innerBorder": "1px solid rgba(255, 255, 255, 0.12)",
+    "clearBackdrop": true,
+    "overlayRgb": "40, 17, 23",
+    "bgPosition": "center center",
+    "pureBg": "linear-gradient(145deg, #8E1E4D 0%, #9D581A 52%, #B57E1E 100%)",
+    "mesh": {
+      "base": "#59202a",
+      "stops": [
+        {
+          "x": 0.18,
+          "y": 0.2,
+          "r": 0.62,
+          "color": "rgba(142, 30, 77, 0.85)"
+        },
+        {
+          "x": 0.52,
+          "y": 0.52,
+          "r": 0.56,
+          "color": "rgba(157, 88, 26, 0.72)"
+        },
+        {
+          "x": 0.84,
+          "y": 0.82,
+          "r": 0.62,
+          "color": "rgba(181, 126, 30, 0.85)"
+        }
+      ]
+    },
+    "wallpaper": "",
+    "unifiedGlass": true,
+    "sidebarBg": "rgba(40, 17, 23, 0.30)",
+    "sidebarHoverBg": "rgba(251, 113, 133, 0.15)",
+    "sidebarEnhanceText": true,
+    "headerBg": "rgba(40, 17, 23, 0.30)",
+    "headerBorder": "rgba(255, 255, 255, 0.12)",
+    "aiCardBg": "rgba(40, 17, 23, 0.64)",
+    "aiCardBorder": "rgba(251, 113, 133, 0.2)",
+    "btnBg": "rgba(55, 22, 31, 0.58)",
+    "inputGlassBg": "rgba(40, 17, 23, 0.50)",
+    "inputCardBg": "linear-gradient(150deg, rgba(55, 22, 31, 0.82) 0%, rgba(40, 17, 23, 0.90) 100%)",
+    "modalBg": "rgba(40, 17, 23, 0.95)",
+    "modalHeaderBg": "rgba(55, 22, 31, 0.92)",
+    "cardBg": "rgba(55, 22, 31, 0.74)",
+    "cardSelectedBg": "rgba(180, 94, 52, 0.72)"
+  },
+  "Aurora": {
+    "concept": "Discord • Northern Teal & Electric Cobalt • Dark",
+    "isLight": false,
+    "primary": "#2dd4bf",
+    "secondary": "#60a5fa",
+    "glow": "rgba(45, 212, 191, 0.26)",
+    "secondaryGlow": "rgba(96, 165, 250, 0.22)",
+    "rimTop": "rgba(255, 255, 255, 0.40)",
+    "rimBottom": "rgba(45, 212, 191, 0.36)",
+    "bg": "linear-gradient(148deg, rgba(11, 30, 48, 0.78) 0%, rgba(9, 22, 36, 0.90) 100%)",
+    "frameBg": "linear-gradient(135deg, rgba(255, 255, 255, 0.42) 0%, rgba(45, 212, 191, 0.5) 48%, rgba(96, 165, 250, 0.48) 100%)",
+    "textColor": "#f8fafc",
+    "borderColor": "rgba(45, 212, 191, 0.28)",
+    "innerBorder": "1px solid rgba(255, 255, 255, 0.12)",
+    "clearBackdrop": true,
+    "overlayRgb": "9, 22, 36",
+    "bgPosition": "center center",
+    "pureBg": "linear-gradient(55deg, #124761 0%, #107479 52%, #111985 100%)",
+    "mesh": {
+      "base": "#0e2d48",
+      "stops": [
+        {
+          "x": 0.16,
+          "y": 0.8,
+          "r": 0.56,
+          "color": "rgba(18, 71, 97, 0.88)"
+        },
+        {
+          "x": 0.48,
+          "y": 0.46,
+          "r": 0.6,
+          "color": "rgba(16, 116, 121, 0.86)"
+        },
+        {
+          "x": 0.84,
+          "y": 0.2,
+          "r": 0.6,
+          "color": "rgba(17, 25, 133, 0.88)"
+        }
+      ]
+    },
+    "wallpaper": "",
+    "unifiedGlass": true,
+    "sidebarBg": "rgba(9, 22, 36, 0.30)",
+    "sidebarHoverBg": "rgba(45, 212, 191, 0.15)",
+    "sidebarEnhanceText": true,
+    "headerBg": "rgba(9, 22, 36, 0.30)",
+    "headerBorder": "rgba(255, 255, 255, 0.12)",
+    "aiCardBg": "rgba(9, 22, 36, 0.64)",
+    "aiCardBorder": "rgba(45, 212, 191, 0.2)",
+    "btnBg": "rgba(11, 30, 48, 0.58)",
+    "inputGlassBg": "rgba(9, 22, 36, 0.50)",
+    "inputCardBg": "linear-gradient(150deg, rgba(11, 30, 48, 0.82) 0%, rgba(9, 22, 36, 0.90) 100%)",
+    "modalBg": "rgba(9, 22, 36, 0.95)",
+    "modalHeaderBg": "rgba(11, 30, 48, 0.92)",
+    "cardBg": "rgba(11, 30, 48, 0.74)",
+    "cardSelectedBg": "rgba(23, 139, 138, 0.72)"
+  },
+  "Sepia": {
+    "concept": "Discord • Antique Bronze & Smoked Espresso • Dark",
+    "isLight": false,
+    "primary": "#e6b980",
+    "secondary": "#d99b66",
+    "glow": "rgba(230, 185, 128, 0.26)",
+    "secondaryGlow": "rgba(217, 155, 102, 0.22)",
+    "rimTop": "rgba(255, 255, 255, 0.40)",
+    "rimBottom": "rgba(230, 185, 128, 0.36)",
+    "bg": "linear-gradient(148deg, rgba(34, 26, 20, 0.78) 0%, rgba(25, 20, 15, 0.90) 100%)",
+    "frameBg": "linear-gradient(135deg, rgba(255, 255, 255, 0.42) 0%, rgba(230, 185, 128, 0.5) 48%, rgba(217, 155, 102, 0.48) 100%)",
+    "textColor": "#f8fafc",
+    "borderColor": "rgba(230, 185, 128, 0.28)",
+    "innerBorder": "1px solid rgba(255, 255, 255, 0.12)",
+    "clearBackdrop": true,
+    "overlayRgb": "25, 20, 15",
+    "bgPosition": "center center",
+    "pureBg": "linear-gradient(45deg, #645745 0%, #4F3E26 52%, #3A2A14 100%)",
+    "mesh": {
+      "base": "#342717",
+      "stops": [
+        {
+          "x": 0.18,
+          "y": 0.2,
+          "r": 0.62,
+          "color": "rgba(100, 87, 69, 0.85)"
+        },
+        {
+          "x": 0.52,
+          "y": 0.52,
+          "r": 0.56,
+          "color": "rgba(79, 62, 38, 0.72)"
+        },
+        {
+          "x": 0.84,
+          "y": 0.82,
+          "r": 0.62,
+          "color": "rgba(58, 42, 20, 0.85)"
+        }
+      ]
+    },
+    "wallpaper": "",
+    "unifiedGlass": true,
+    "sidebarBg": "rgba(25, 20, 15, 0.30)",
+    "sidebarHoverBg": "rgba(230, 185, 128, 0.15)",
+    "sidebarEnhanceText": true,
+    "headerBg": "rgba(25, 20, 15, 0.30)",
+    "headerBorder": "rgba(255, 255, 255, 0.12)",
+    "aiCardBg": "rgba(25, 20, 15, 0.64)",
+    "aiCardBorder": "rgba(230, 185, 128, 0.2)",
+    "btnBg": "rgba(34, 26, 20, 0.58)",
+    "inputGlassBg": "rgba(25, 20, 15, 0.50)",
+    "inputCardBg": "linear-gradient(150deg, rgba(34, 26, 20, 0.82) 0%, rgba(25, 20, 15, 0.90) 100%)",
+    "modalBg": "rgba(25, 20, 15, 0.95)",
+    "modalHeaderBg": "rgba(34, 26, 20, 0.92)",
+    "cardBg": "rgba(34, 26, 20, 0.74)",
+    "cardSelectedBg": "rgba(115, 92, 60, 0.72)"
+  },
+  "Blurple Twilight": {
+    "concept": "Discord • Signature Blurple & Deep Indigo • Dark",
+    "isLight": false,
+    "primary": "#7289da",
+    "secondary": "#5865f2",
+    "glow": "rgba(114, 137, 218, 0.26)",
+    "secondaryGlow": "rgba(88, 101, 242, 0.22)",
+    "rimTop": "rgba(255, 255, 255, 0.40)",
+    "rimBottom": "rgba(114, 137, 218, 0.36)",
+    "bg": "linear-gradient(148deg, rgba(17, 18, 63, 0.78) 0%, rgba(13, 14, 47, 0.90) 100%)",
+    "frameBg": "linear-gradient(135deg, rgba(255, 255, 255, 0.42) 0%, rgba(114, 137, 218, 0.5) 48%, rgba(88, 101, 242, 0.48) 100%)",
+    "textColor": "#f8fafc",
+    "borderColor": "rgba(114, 137, 218, 0.28)",
+    "innerBorder": "1px solid rgba(255, 255, 255, 0.12)",
+    "clearBackdrop": true,
+    "overlayRgb": "13, 14, 47",
+    "bgPosition": "center center",
+    "pureBg": "linear-gradient(135deg, #232DA9 0%, #1F1E7E 52%, #141359 100%)",
+    "mesh": {
+      "base": "#181862",
+      "stops": [
+        {
+          "x": 0.2,
+          "y": 0.8,
+          "r": 0.64,
+          "color": "rgba(88, 101, 242, 0.72)"
+        },
+        {
+          "x": 0.52,
+          "y": 0.48,
+          "r": 0.58,
+          "color": "rgba(35, 45, 169, 0.84)"
+        },
+        {
+          "x": 0.84,
+          "y": 0.2,
+          "r": 0.56,
+          "color": "rgba(20, 19, 89, 0.90)"
+        }
+      ]
+    },
+    "wallpaper": "",
+    "unifiedGlass": true,
+    "sidebarBg": "rgba(13, 14, 47, 0.30)",
+    "sidebarHoverBg": "rgba(114, 137, 218, 0.15)",
+    "sidebarEnhanceText": true,
+    "headerBg": "rgba(13, 14, 47, 0.30)",
+    "headerBorder": "rgba(255, 255, 255, 0.12)",
+    "aiCardBg": "rgba(13, 14, 47, 0.64)",
+    "aiCardBorder": "rgba(114, 137, 218, 0.2)",
+    "btnBg": "rgba(17, 18, 63, 0.58)",
+    "inputGlassBg": "rgba(13, 14, 47, 0.50)",
+    "inputCardBg": "linear-gradient(150deg, rgba(17, 18, 63, 0.82) 0%, rgba(13, 14, 47, 0.90) 100%)",
+    "modalBg": "rgba(13, 14, 47, 0.95)",
+    "modalHeaderBg": "rgba(17, 18, 63, 0.92)",
+    "cardBg": "rgba(17, 18, 63, 0.74)",
+    "cardSelectedBg": "rgba(51, 56, 148, 0.72)"
+  }
+}
