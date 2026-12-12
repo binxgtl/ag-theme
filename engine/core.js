@@ -2308,45 +2308,76 @@
   function injectMainSidebarButton() {
     if (document.getElementById('ag-theme-sidebar-btn')) return;
 
+    const createSidebarBtn = () => {
+      const label = h('span', {
+        textContent: 'Liquid Glass',
+        style: { flex: '1', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+      });
+      return h('button', {
+        id: 'ag-theme-sidebar-btn',
+        type: 'button',
+        className: 'w-full flex items-center gap-2 px-2.5 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground hover:bg-sidebar-muted rounded-lg transition-colors cursor-pointer select-none',
+        style: { textAlign: 'left' },
+        on: {
+          click: (e) => {
+            if (!e || !e.isTrusted) return;
+            e.preventDefault();
+            openStudioModal();
+          },
+        },
+      }, createDropletIcon(16), label);
+    };
+
+    const ANCHOR_LABELS = ['Customizations', 'Plugins', 'Automations'];
     const navRoot = document.querySelector('[data-testid="sidebar-navigation-items"]');
-    let customSpan = null;
-    if (navRoot) {
-      customSpan = Array.from(navRoot.querySelectorAll('span')).find((s) => s.textContent && s.textContent.trim() === 'Customizations') || null;
+    if (navRoot && navRoot.children.length > 0) {
+      const kids = Array.from(navRoot.children);
+      let anchorChild = null;
+      for (let li = 0; li < ANCHOR_LABELS.length && !anchorChild; li++) {
+        const want = ANCHOR_LABELS[li];
+        anchorChild = kids.find((child) =>
+          Array.from(child.querySelectorAll('span')).some((s) => s.textContent && s.textContent.trim() === want)
+        ) || null;
+      }
+      const btn = createSidebarBtn();
+      if (anchorChild && anchorChild.parentNode === navRoot) {
+        navRoot.insertBefore(btn, anchorChild.nextSibling);
+      } else {
+        navRoot.appendChild(btn);
+      }
+      return;
     }
-    if (!customSpan) {
-      const sidebars = document.querySelectorAll('.bg-sidebar');
+
+    let anchorSpan = null;
+    const sidebars = document.querySelectorAll('.bg-sidebar');
+    for (let li = 0; li < ANCHOR_LABELS.length && !anchorSpan; li++) {
+      const want = ANCHOR_LABELS[li];
       for (let i = 0; i < sidebars.length; i++) {
-        const found = Array.from(sidebars[i].querySelectorAll('span')).find((s) => s.textContent && s.textContent.trim() === 'Customizations');
+        const found = Array.from(sidebars[i].querySelectorAll('span')).find(
+          (s) => s.textContent && s.textContent.trim() === want
+        );
         if (found) {
-          customSpan = found;
+          anchorSpan = found;
           break;
         }
       }
     }
-    if (!customSpan) return;
+    if (!anchorSpan) return;
 
-    const row = customSpan.closest('a, button, div[role="button"], .group\\/headerbtn') || customSpan.parentElement;
+    let row = anchorSpan.closest('a, button, div[role="button"], .group\\/headerbtn') || anchorSpan.parentElement;
     if (!row || !row.parentNode) return;
+    const parent = row.parentElement;
+    if (
+      parent &&
+      parent.tagName === 'DIV' &&
+      parent.classList.contains('flex') &&
+      !parent.classList.contains('flex-col') &&
+      parent.parentNode
+    ) {
+      row = parent;
+    }
 
-    const label = h('span', {
-      textContent: 'Liquid Glass',
-      style: { flex: '1', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-    });
-    const btn = h('button', {
-      id: 'ag-theme-sidebar-btn',
-      type: 'button',
-      className: 'w-full flex items-center gap-2.5 px-3 py-1.5 text-sm font-medium text-muted-foreground hover:text-foreground rounded-lg transition-colors cursor-pointer select-none',
-      style: { textAlign: 'left' },
-      on: {
-        click: (e) => {
-          if (!e || !e.isTrusted) return;
-          e.preventDefault();
-          openStudioModal();
-        },
-      },
-    }, createDropletIcon(16), label);
-
-    row.parentNode.insertBefore(btn, row.nextSibling);
+    row.parentNode.insertBefore(createSidebarBtn(), row.nextSibling);
   }
 
   function injectSettingsModalButton() {

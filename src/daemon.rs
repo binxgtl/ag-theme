@@ -14,8 +14,8 @@
 
 use crate::builder::{build_payload, BuildOptions};
 use crate::cdp::{
-    connect_ws, fetch_targets, filter_antigravity_pages, is_allowed_antigravity_url, origin_of_url,
-    CdpTarget,
+    connect_ws, fetch_targets, filter_antigravity_pages, is_allowed_antigravity_target,
+    is_allowed_antigravity_url, origin_of_url, CdpTarget,
 };
 use crate::config::{
     append_log, read_config_with_rev, save_config_patch_locked, validate_image_data_uri,
@@ -325,6 +325,35 @@ fn resolve_titlebar_colors(
 }
 
 const LEGACY_MAIN_WORLD_CLEANUP_EXPR: &str = "(() => { if (window.__AG_THEME_REMOVE__) { try { window.__AG_THEME_REMOVE__(); } catch (e) {} try { delete window.__AG_THEME_REMOVE__; delete window.__AG_THEME_APPLY__; delete window.__AG_THEME_OPEN_STUDIO__; delete window.__ANTIGRAVITY_REMOVE_CUSTOM_THEME__; } catch (e) {} } try { delete window.agThemeAction; delete window.agThemeSaveConfig; } catch (e) {} })()";
+
+/// Read-only Main-World attestation executed BEFORE creating an Isolated World, exposing bindings,
+/// or enabling Fetch interception on plain `http://127.0.0.1:<port>` targets.
+/// Verifies Antigravity's frozen Electron `contextBridge` preload (`window.electronNative`) plus
+/// either the Antigravity app config (`window.__APP_CONFIG__.productName === 'antigravity'`) or
+/// mounted `.agy-shell` root so non-Antigravity local HTTP dev servers/previews are rejected.
+const HTTP_ANTIGRAVITY_ATTESTATION_EXPR: &str = r#"(() => {
+    try {
+        const desc = Object.getOwnPropertyDescriptor(window, 'electronNative');
+        const hasNative = Boolean(
+            window.electronNative &&
+            typeof window.electronNative === 'object' &&
+            desc &&
+            desc.configurable === false &&
+            desc.writable === false &&
+            Object.isFrozen(window.electronNative) &&
+            typeof window.electronNative.setTitleBarOverlay === 'function'
+        );
+        const hasShell = Boolean(document.querySelector('.agy-shell'));
+        const hasAppCfg = Boolean(
+            window.__APP_CONFIG__ &&
+            typeof window.__APP_CONFIG__ === 'object' &&
+            window.__APP_CONFIG__.productName === 'antigravity'
+        );
+        return hasNative && (hasShell || hasAppCfg);
+    } catch (e) {
+        return false;
+    }
+})()"#;
 
 fn build_titlebar_overlay_expr(color: &'static str, symbol_color: &'static str) -> String {
     format!(
@@ -796,12 +825,13 @@ fn run_session_loop(
     missing_logged: &AtomicBool,
     echo_stdout: bool,
 ) {
-    if !is_allowed_antigravity_url(&target.url) {
+    if !is_allowed_antigravity_target(&target) {
         return;
     }
     let Some(pinned_origin) = origin_of_url(&target.url) else {
         return;
     };
+    let requires_http_attestation = pinned_origin.starts_with("http://127.0.0.1:");
 
     let mut ws = match connect_ws(&target.web_socket_debugger_url, Duration::from_millis(80)) {
         Ok(ws) => ws,
@@ -820,8 +850,11 @@ fn run_session_loop(
     let mut main_frame_id: Option<String> = None;
     let mut isolated_ctx_id: Option<u64> = None;
     let mut doc_script_id: Option<String> = None;
+    let mut pending_attestation_id: Option<u64> = None;
+    let mut attested_ok = !requires_http_attestation;
     let mut pending_create_world_id: Option<u64> = None;
     let mut pending_doc_script_call_id: Option<u64> = None;
+    let mut fetch_enabled = false;
     let mut pending_eval_queue: VecDeque<String> = VecDeque::new();
     let mut save_rate = RateWindow::new();
     let mut action_rate = RateWindow::new();
@@ -893,23 +926,13 @@ fn run_session_loop(
         Ok(())
     };
 
-    // Enable Page navigation events + targeted same-origin media Fetch interception,
-    // then query the top-level frame tree before creating our Isolated World and attaching bindings.
+    // Enable Page navigation events and query the top-level frame tree first.
+    // Targeted same-origin media Fetch interception (`Fetch.enable`), Isolated World creation,
+    // and privileged bindings are deferred until frame origin + Antigravity attestation succeed.
     // Deliberately NEVER call `Page.setBypassCSP` or `Runtime.enable`.
     if send_cdp(&mut ws, &mut next_id, "Page.enable", json!({})).is_err() {
         return;
     }
-    let _ = send_cdp(
-        &mut ws,
-        &mut next_id,
-        "Fetch.enable",
-        json!({
-            "patterns": [{
-                "urlPattern": "*/__ag_theme_media__/*",
-                "requestStage": "Request"
-            }]
-        }),
-    );
 
     let mut pending_frame_tree_id =
         match send_cdp(&mut ws, &mut next_id, "Page.getFrameTree", json!({})) {
@@ -933,18 +956,23 @@ fn run_session_loop(
                         {
                             return;
                         }
-                    } else if let Some(ref fid) = main_frame_id {
-                        match send_cdp(
-                            &mut ws,
-                            &mut next_id,
-                            "Page.createIsolatedWorld",
-                            json!({
-                                "frameId": fid,
-                                "worldName": ISOLATED_WORLD_NAME,
-                            }),
-                        ) {
-                            Ok(id) => pending_create_world_id = Some(id),
-                            Err(_) => return,
+                    } else if attested_ok
+                        && pending_attestation_id.is_none()
+                        && pending_create_world_id.is_none()
+                    {
+                        if let Some(ref fid) = main_frame_id {
+                            match send_cdp(
+                                &mut ws,
+                                &mut next_id,
+                                "Page.createIsolatedWorld",
+                                json!({
+                                    "frameId": fid,
+                                    "worldName": ISOLATED_WORLD_NAME,
+                                }),
+                            ) {
+                                Ok(id) => pending_create_world_id = Some(id),
+                                Err(_) => return,
+                            }
                         }
                     }
                 }
@@ -1001,6 +1029,9 @@ fn run_session_loop(
                     color,
                     symbol_color,
                 } => {
+                    if !attested_ok {
+                        continue;
+                    }
                     let expr = build_titlebar_overlay_expr(color, symbol_color);
                     if send_cdp(
                         &mut ws,
@@ -1053,17 +1084,94 @@ fn run_session_loop(
                             return;
                         }
                         main_frame_id = Some(frame_id.to_string());
-                        match send_cdp(
-                            &mut ws,
-                            &mut next_id,
-                            "Page.createIsolatedWorld",
-                            json!({
-                                "frameId": frame_id,
-                                "worldName": ISOLATED_WORLD_NAME,
-                            }),
-                        ) {
-                            Ok(cid) => pending_create_world_id = Some(cid),
-                            Err(_) => return,
+                        if requires_http_attestation {
+                            match send_cdp(
+                                &mut ws,
+                                &mut next_id,
+                                "Runtime.evaluate",
+                                json!({
+                                    "expression": HTTP_ANTIGRAVITY_ATTESTATION_EXPR,
+                                    "returnByValue": true,
+                                    "awaitPromise": false,
+                                }),
+                            ) {
+                                Ok(aid) => pending_attestation_id = Some(aid),
+                                Err(_) => return,
+                            }
+                        } else {
+                            if !fetch_enabled {
+                                let _ = send_cdp(
+                                    &mut ws,
+                                    &mut next_id,
+                                    "Fetch.enable",
+                                    json!({
+                                        "patterns": [{
+                                            "urlPattern": "*/__ag_theme_media__/*",
+                                            "requestStage": "Request"
+                                        }]
+                                    }),
+                                );
+                                fetch_enabled = true;
+                            }
+                            match send_cdp(
+                                &mut ws,
+                                &mut next_id,
+                                "Page.createIsolatedWorld",
+                                json!({
+                                    "frameId": frame_id,
+                                    "worldName": ISOLATED_WORLD_NAME,
+                                }),
+                            ) {
+                                Ok(cid) => pending_create_world_id = Some(cid),
+                                Err(_) => return,
+                            }
+                        }
+                    } else if pending_attestation_id == Some(id) {
+                        pending_attestation_id = None;
+                        let attested = msg
+                            .pointer("/result/result/value")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                        if !attested {
+                            append_log(
+                                &paths.log_file,
+                                &format!(
+                                    "Detaching target {}: loopback HTTP target '{}' failed Antigravity runtime attestation.",
+                                    target.id, target.url
+                                ),
+                                echo_stdout,
+                            );
+                            ws.close();
+                            return;
+                        }
+                        attested_ok = true;
+                        if !fetch_enabled {
+                            let _ = send_cdp(
+                                &mut ws,
+                                &mut next_id,
+                                "Fetch.enable",
+                                json!({
+                                    "patterns": [{
+                                        "urlPattern": "*/__ag_theme_media__/*",
+                                        "requestStage": "Request"
+                                    }]
+                                }),
+                            );
+                            fetch_enabled = true;
+                        }
+                        if let Some(ref fid) = main_frame_id {
+                            match send_cdp(
+                                &mut ws,
+                                &mut next_id,
+                                "Page.createIsolatedWorld",
+                                json!({
+                                    "frameId": fid,
+                                    "worldName": ISOLATED_WORLD_NAME,
+                                }),
+                            ) {
+                                Ok(cid) => pending_create_world_id = Some(cid),
+                                Err(_) => return,
+                            }
                         }
                     } else if pending_create_world_id == Some(id) {
                         pending_create_world_id = None;
@@ -1426,18 +1534,20 @@ fn run_session_loop(
                             main_frame_id = Some(fid.to_string());
                         }
                         isolated_ctx_id = None;
-                        if let Some(ref fid) = main_frame_id {
-                            match send_cdp(
-                                &mut ws,
-                                &mut next_id,
-                                "Page.createIsolatedWorld",
-                                json!({
-                                    "frameId": fid,
-                                    "worldName": ISOLATED_WORLD_NAME,
-                                }),
-                            ) {
-                                Ok(cid) => pending_create_world_id = Some(cid),
-                                Err(_) => return,
+                        if attested_ok {
+                            if let Some(ref fid) = main_frame_id {
+                                match send_cdp(
+                                    &mut ws,
+                                    &mut next_id,
+                                    "Page.createIsolatedWorld",
+                                    json!({
+                                        "frameId": fid,
+                                        "worldName": ISOLATED_WORLD_NAME,
+                                    }),
+                                ) {
+                                    Ok(cid) => pending_create_world_id = Some(cid),
+                                    Err(_) => return,
+                                }
                             }
                         }
                     }
@@ -1627,6 +1737,13 @@ mod tests {
         assert_eq!(
             extract_media_filename(
                 "https://127.0.0.1:53265/__ag_theme_media__/0123456789abcdef_live.mp4?t=1"
+            )
+            .as_deref(),
+            Some("0123456789abcdef_live.mp4")
+        );
+        assert_eq!(
+            extract_media_filename(
+                "http://127.0.0.1:52303/__ag_theme_media__/0123456789abcdef_live.mp4?t=1"
             )
             .as_deref(),
             Some("0123456789abcdef_live.mp4")

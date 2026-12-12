@@ -115,23 +115,67 @@ pub fn origin_of_url(url: &str) -> Option<String> {
     ))
 }
 
+fn has_valid_loopback_port(rest: &str) -> bool {
+    let port_str = rest.split(&['/', '?', '#'][..]).next().unwrap_or("");
+    !port_str.is_empty()
+        && port_str.bytes().all(|b| b.is_ascii_digit())
+        && port_str.parse::<u16>().map(|p| p > 0).unwrap_or(false)
+}
+
+/// Checks whether a CDP target title belongs to the Antigravity UI shell
+/// (e.g. `"Antigravity"` on boot/home, or `"<Conversation> - <Project> - Antigravity"`).
+pub fn is_antigravity_title(title: &str) -> bool {
+    let t = title.trim();
+    t.eq_ignore_ascii_case("antigravity")
+        || t.ends_with(" - Antigravity")
+        || t.ends_with(" \u{2014} Antigravity")
+        || t.ends_with(" | Antigravity")
+        || t.starts_with("Antigravity - ")
+        || t.starts_with("Antigravity \u{2014} ")
+}
+
+/// Checks whether a loopback URL carries Antigravity's bootstrap hash token (`/#t=<hex>`).
+fn has_antigravity_bootstrap_token(url: &str) -> bool {
+    let Some(pos) = url.find("/#t=") else {
+        return false;
+    };
+    let token = &url[pos + 4..];
+    token.len() >= 16
+        && token.len() <= 128
+        && token.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 /// Strictly allows ONLY verified Antigravity UI origins:
-/// - `https://127.0.0.1:<numeric_port>/...`
+/// - `https://127.0.0.1:<numeric_port>/...` (Antigravity <= 2.39)
+/// - `http://127.0.0.1:<numeric_port>/...` (Antigravity >= 2.40; additionally gated by
+///   `is_allowed_antigravity_target` title/token filtering and daemon pre-injection runtime attestation)
 /// - `vscode-file://vscode-app/...`
 /// Rejects arbitrary external domains (even if their path contains `workbench` or `launchpad`),
-/// plain `http://` dev servers, `devtools://`, `chrome-extension://`, `data:`, and `about:`.
+/// non-numeric/zero ports, userinfo spoofs, `devtools://`, `chrome-extension://`, `data:`, and `about:`.
 pub fn is_allowed_antigravity_url(url: &str) -> bool {
     if let Some(rest) = url.strip_prefix("https://127.0.0.1:") {
-        let port_str = rest
-            .split(&['/', '?', '#'][..])
-            .next()
-            .unwrap_or("");
-        return port_str.parse::<u16>().map(|p| p > 0).unwrap_or(false);
+        return has_valid_loopback_port(rest);
+    }
+    if let Some(rest) = url.strip_prefix("http://127.0.0.1:") {
+        return has_valid_loopback_port(rest);
     }
     if let Some(rest) = url.strip_prefix("vscode-file://vscode-app/") {
         return !rest.is_empty();
     }
     false
+}
+
+/// Target-level filter combining URL origin validation with Antigravity identity checks
+/// for plain `http://127.0.0.1:<port>` targets so arbitrary local dev servers (e.g., Vite/Next.js)
+/// are never mistaken for the Antigravity UI shell.
+pub fn is_allowed_antigravity_target(target: &CdpTarget) -> bool {
+    if !is_allowed_antigravity_url(&target.url) {
+        return false;
+    }
+    if target.url.starts_with("http://127.0.0.1:") {
+        return is_antigravity_title(&target.title) || has_antigravity_bootstrap_token(&target.url);
+    }
+    true
 }
 
 /// Zero-dependency HTTP/1.1 GET for loopback CDP endpoints (`http://127.0.0.1:<port>/json`).
@@ -268,7 +312,7 @@ pub fn filter_antigravity_pages(targets: Vec<CdpTarget>) -> Vec<CdpTarget> {
             {
                 return false;
             }
-            is_allowed_antigravity_url(&t.url)
+            is_allowed_antigravity_target(t)
         })
         .collect()
 }
@@ -487,14 +531,67 @@ mod tests {
                 url: "https://127.0.0.1:53265/".into(),
                 web_socket_debugger_url: "ws://192.168.1.9:9000/devtools/page/5".into(),
             },
+            CdpTarget {
+                id: "6".into(),
+                target_type: "page".into(),
+                title: "Check MSBuild In PATH - silicategooon - Antigravity".into(),
+                url: "http://127.0.0.1:52303/c/d78e77d9-c0dd-4a63-8372-6aea3a002275".into(),
+                web_socket_debugger_url: "ws://127.0.0.1:9000/devtools/page/6".into(),
+            },
+            CdpTarget {
+                id: "7".into(),
+                target_type: "page".into(),
+                title: "Antigravity".into(),
+                url: "http://127.0.0.1:52303/".into(),
+                web_socket_debugger_url: "ws://127.0.0.1:9000/devtools/page/7".into(),
+            },
+            CdpTarget {
+                id: "8".into(),
+                target_type: "page".into(),
+                title: "127.0.0.1:52303/#t=0123456789abcdef0123456789abcdef".into(),
+                url: "http://127.0.0.1:52303/#t=0123456789abcdef0123456789abcdef".into(),
+                web_socket_debugger_url: "ws://127.0.0.1:9000/devtools/page/8".into(),
+            },
+            CdpTarget {
+                id: "9".into(),
+                target_type: "page".into(),
+                title: "Antigravity".into(),
+                url: "http://127.0.0.1:52303@evil.example/".into(),
+                web_socket_debugger_url: "ws://127.0.0.1:9000/devtools/page/9".into(),
+            },
+            CdpTarget {
+                id: "10".into(),
+                target_type: "page".into(),
+                title: "Antigravity".into(),
+                url: "http://127.0.0.1:0/".into(),
+                web_socket_debugger_url: "ws://127.0.0.1:9000/devtools/page/10".into(),
+            },
+            CdpTarget {
+                id: "11".into(),
+                target_type: "page".into(),
+                title: "Antigravity".into(),
+                url: "http://evil.example/c/abc".into(),
+                web_socket_debugger_url: "ws://127.0.0.1:9000/devtools/page/11".into(),
+            },
+            CdpTarget {
+                id: "12".into(),
+                target_type: "page".into(),
+                title: "My Antigravity Docs".into(),
+                url: "http://127.0.0.1:3000/".into(),
+                web_socket_debugger_url: "ws://127.0.0.1:9000/devtools/page/12".into(),
+            },
         ];
 
         let filtered = filter_antigravity_pages(targets);
         let ids: Vec<&str> = filtered.iter().map(|t| t.id.as_str()).collect();
-        assert_eq!(ids, vec!["1", "4"]);
+        assert_eq!(ids, vec!["1", "4", "6", "7", "8"]);
         assert_eq!(
             origin_of_url("https://127.0.0.1:53265/c/abc").as_deref(),
             Some("https://127.0.0.1:53265")
+        );
+        assert_eq!(
+            origin_of_url("http://127.0.0.1:52303/c/abc").as_deref(),
+            Some("http://127.0.0.1:52303")
         );
     }
 }

@@ -149,6 +149,8 @@ fn build_emits_zero_innerhtml_zero_has_zero_live_blur_payload() {
     assert!(compiled.contains("data-markdown-root"));
     assert!(compiled.contains("isRapidSwipe"));
     assert!(compiled.contains("contain: strict"));
+    assert!(compiled.contains("ANCHOR_LABELS"));
+    assert!(compiled.contains("'Plugins'"));
     assert!(
         !compiled.contains(".innerHTML"),
         "Payload must contain zero .innerHTML assignments"
@@ -504,6 +506,13 @@ fn cdp_filter_and_loopback_evaluate_roundtrip() {
             web_socket_debugger_url: "ws://127.0.0.1:9999/devtools/page/1".into(),
         },
         CdpTarget {
+            id: "agy-http-240".into(),
+            target_type: "page".into(),
+            title: "Workspace - Project - Antigravity".into(),
+            url: "http://127.0.0.1:52303/c/demo".into(),
+            web_socket_debugger_url: "ws://127.0.0.1:9999/devtools/page/1b".into(),
+        },
+        CdpTarget {
             id: "dev-http".into(),
             target_type: "page".into(),
             title: "LocalVite".into(),
@@ -520,21 +529,21 @@ fn cdp_filter_and_loopback_evaluate_roundtrip() {
         CdpTarget {
             id: "external-workbench".into(),
             target_type: "page".into(),
-            title: "Spoof".into(),
+            title: "Spoof - Antigravity".into(),
             url: "https://evil.example/workbench".into(),
             web_socket_debugger_url: "ws://127.0.0.1:9999/devtools/page/4".into(),
         },
         CdpTarget {
             id: "remote-ws".into(),
             target_type: "page".into(),
-            title: "RemoteWS".into(),
-            url: "https://127.0.0.1:53265/".into(),
+            title: "Antigravity".into(),
+            url: "http://127.0.0.1:52303/".into(),
             web_socket_debugger_url: "ws://192.168.1.9:9999/devtools/page/5".into(),
         },
     ];
     let filtered = filter_antigravity_pages(targets);
     let ids: Vec<&str> = filtered.iter().map(|t| t.id.as_str()).collect();
-    assert_eq!(ids, vec!["agy-https"]);
+    assert_eq!(ids, vec!["agy-https", "agy-http-240"]);
 
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback mock CDP");
     let port = listener.local_addr().unwrap().port();
